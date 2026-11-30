@@ -1,0 +1,136 @@
+{
+ "mcq": [
+  {
+   "q": "`Route::resource` kitne routes banata hai?",
+   "options": [
+    "3",
+    "5",
+    "7",
+    "9"
+   ],
+   "answer": 2,
+   "why": "index, create, store, show, edit, update, destroy."
+  },
+  {
+   "q": "Store ke baad kya karna chahiye?",
+   "options": [
+    "View return karo",
+    "Redirect karo",
+    "Kuch nahi",
+    "Page reload"
+   ],
+   "answer": 1,
+   "why": "Post/Redirect/Get: refresh par dobara submit na ho."
+  },
+  {
+   "q": "HTML form se PUT bhejne ke liye kya karte hain?",
+   "options": [
+    "method=\"PUT\"",
+    "`@method('PUT')` aur POST form",
+    "Sirf JavaScript",
+    "Link"
+   ],
+   "answer": 1,
+   "why": "`@method('PUT')` spoof karta hai."
+  },
+  {
+   "q": "Edit mein `unique` rule mein kya lagate hain?",
+   "options": [
+    "Kuch nahi",
+    "->ignore($product->id)",
+    "->skip()",
+    "->allow()"
+   ],
+   "answer": 1,
+   "why": "Apni row ko ignore karna padta hai."
+  },
+  {
+   "q": "Unchecked checkbox ke liye kya use karte hain?",
+   "options": [
+    "$request->checkbox()",
+    "$request->boolean('field')",
+    "isset hi",
+    "$request->all()"
+   ],
+   "answer": 1,
+   "why": "Unchecked checkbox request mein nahi aata, `boolean()` false deta hai."
+  },
+  {
+   "q": "Delete ke liye link kyun nahi banate?",
+   "options": [
+    "Kharab dikhta hai",
+    "GET se data badalna khatarnak hai",
+    "Slow hai",
+    "Kaam nahi karta"
+   ],
+   "answer": 1,
+   "why": "Delete form + DELETE method se hota hai."
+  }
+ ],
+ "assignments": [
+  {
+   "title": "Students CRUD",
+   "level": "Intermediate",
+   "brief": "Products jaisa poora CRUD Students ke liye banao.",
+   "tasks": [
+    "`Student` model aur migration banao (name, email unique, course, is_active)",
+    "`Route::resource('students', StudentController::class)` lagao",
+    "Index (search + pagination), show, create/store, edit/update, destroy sab banao",
+    "Form ko `_form.blade.php` partial mein rakho aur flash messages dikhao"
+   ],
+   "explain": "Pattern same hai: validate, save, redirect, flash. Email ke liye update mein `Rule::unique(...)->ignore(...)`.",
+   "solution": [
+    {
+     "file": "app/Http/Controllers/StudentController.php",
+     "lang": "php",
+     "code": "public function store(Request $request)\n{\n    $data = $request->validate([\n        'name' => ['required', 'string', 'max:100'],\n        'email' => ['required', 'email', 'unique:students,email'],\n        'course' => ['required', 'string', 'max:100'],\n    ]);\n\n    $data['is_active'] = $request->boolean('is_active');\n\n    $student = Student::create($data);\n\n    return redirect()->route('students.show', $student)->with('success', 'Student ban gaya.');\n}\n"
+    }
+   ]
+  },
+  {
+   "title": "CRUD feature test",
+   "level": "Intermediate",
+   "brief": "Products CRUD ka ek chhota feature test likho.",
+   "tasks": [
+    "`RefreshDatabase` ke saath `ProductCrudTest` banao",
+    "Store test: valid data ke baad `assertDatabaseHas`",
+    "Validation test: khali data par `assertSessionHasErrors('name')`",
+    "`php artisan test` chalao"
+   ],
+   "explain": "Feature test poore HTTP flow ko check karta hai, database ko har test mein reset karke.",
+   "solution": [
+    {
+     "file": "tests/Feature/ProductCrudTest.php",
+     "lang": "php",
+     "code": "public function test_name_is_required(): void\n{\n    $this->post('/products', [])->assertSessionHasErrors('name');\n}\n"
+    }
+   ]
+  }
+ ],
+ "interview": [
+  {
+   "q": "What is CRUD?",
+   "a": "Create, Read, Update, Delete: data par chaar basic operations."
+  },
+  {
+   "q": "What is the Post/Redirect/Get pattern?",
+   "a": "Form POST ke baad redirect, taaki page refresh par form dobara submit na ho."
+  },
+  {
+   "q": "How do you handle PUT and DELETE in HTML forms?",
+   "a": "Form POST hota hai aur `@method('PUT'/'DELETE')` hidden `_method` field jodta hai."
+  },
+  {
+   "q": "Why use validated data instead of $request->all()?",
+   "a": "Mass assignment se bachne ke liye: sirf validated keys model mein jaati hain."
+  },
+  {
+   "q": "How do you avoid duplicating the create and edit forms?",
+   "a": "Form partial banakar dono views mein `@include` karte hain."
+  },
+  {
+   "q": "How do you handle the unique rule while updating?",
+   "a": "`Rule::unique('table','column')->ignore($model->id)`."
+  }
+ ]
+}

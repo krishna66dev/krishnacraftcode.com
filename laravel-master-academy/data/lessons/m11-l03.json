@@ -1,0 +1,207 @@
+{
+ "id": "m11-l03",
+ "title": "Logged-in User ko Access aur Routes ko Protect karna",
+ "minutes": 35,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "`Auth::user()`, `$request->user()`, `Auth::id()`, `Auth::check()` use karna",
+  "Blade mein `@auth` aur `@guest` use karna",
+  "`auth` middleware se routes aur resource routes protect karna",
+  "Unauthenticated aur already-logged-in redirects ko `bootstrap/app.php` mein set karna",
+  "User ke apne records banana (`$request->user()->products()`)"
+ ],
+ "prerequisites": [
+  "Manual Registration, Login aur Logout (m11-l02)",
+  "Middleware basics (m04-l04)"
+ ],
+ "sections": [
+  {
+   "heading": "Logged-in user kaise milta hai",
+   "body": "Login ke baad user kai tareeke se mil jaata hai:",
+   "code": [
+    {
+     "file": "controller / route",
+     "lang": "php",
+     "code": "use Illuminate\\Http\\Request;\nuse Illuminate\\Support\\Facades\\Auth;\n\n$user = Auth::user();              // User model ya null (guest)\n$id   = Auth::id();                // user ki id ya null\n$ok   = Auth::check();             // logged in hai?\n\npublic function profile(Request $request)\n{\n    $user = $request->user();      // controller mein sabse aam tareeka\n    return view('profile', compact('user'));\n}\n",
+     "editable": true
+    },
+    {
+     "file": "Blade",
+     "lang": "html",
+     "code": "@auth\n    <p>Namaste, {{ auth()->user()->name }}</p>\n@endauth\n\n@guest\n    <a href=\"{{ route('login') }}\">Login</a>\n@endguest\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`Auth::user()` guest ke liye `null` deta hai, to bina check ke `->name` mat padho.",
+    "`$request->user()` aur `Auth::user()` same user dete hain.",
+    "`@auth` / `@guest` Blade mein login state ke hisaab se hissa dikhate hain."
+   ]
+  },
+  {
+   "heading": "auth middleware se protect karna",
+   "body": "Real-world example: Products CRUD sirf login hone par.",
+   "code": [
+    {
+     "file": "routes/web.php",
+     "lang": "php",
+     "code": "Route::get('/dashboard', fn () => view('dashboard'))\n    ->middleware('auth')\n    ->name('dashboard');\n\n// Poora group\nRoute::middleware('auth')->group(function () {\n    Route::resource('products', ProductController::class);\n});\n\n// Kuch routes public, kuch protected\nRoute::resource('products', ProductController::class)->only(['index', 'show']);\nRoute::resource('products', ProductController::class)\n    ->except(['index', 'show'])\n    ->middleware('auth');\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`auth` middleware guest ko login page par bhej deta hai.",
+    "Pehle public routes, phir protected routes likho.",
+    "Controller mein middleware ke liye `HasMiddleware` ya Laravel 13 ke `#[Middleware('auth')]` attribute bhi hain (Module 04)."
+   ]
+  },
+  {
+   "heading": "Guests aur logged-in users ka redirect",
+   "body": "Login page ka URL `login` naam ke route se aata hai. Alag jagah bhejna ho to `bootstrap/app.php` mein set karo:",
+   "code": [
+    {
+     "file": "bootstrap/app.php",
+     "lang": "php",
+     "code": "->withMiddleware(function (Middleware $middleware) {\n    // guest ko yahan bhejo (auth middleware ke liye)\n    $middleware->redirectGuestsTo('/signin');\n\n    // login ho chuke user ko yahan bhejo (guest middleware ke liye)\n    $middleware->redirectUsersTo('/dashboard');\n})\n"
+    }
+   ],
+   "explain": [
+    "Default mein `auth` guest ko `login` route par bhejta hai. Na ho to 'Route [login] not defined' error aata hai.",
+    "Closure bhi de sakte ho: `fn (Request $request) => route('signin')`."
+   ]
+  },
+  {
+   "heading": "User ke apne records",
+   "body": "Har user ko sirf apne products dikhane/banane hon to relationship use karo (Module 08):",
+   "code": [
+    {
+     "file": "app/Models/User.php",
+     "lang": "php",
+     "code": "public function products(): HasMany\n{\n    return $this->hasMany(Product::class);\n}\n"
+    },
+    {
+     "file": "controller",
+     "lang": "php",
+     "code": "public function index(Request $request)\n{\n    $products = $request->user()->products()->latest()->paginate(10);\n\n    return view('products.index', compact('products'));\n}\n\npublic function store(StoreProductRequest $request)\n{\n    $request->user()->products()->create($request->validated());\n    // user_id apne aap set\n}\n"
+    }
+   ],
+   "callout": {
+    "kind": "warn",
+    "text": "Sirf apne records dikhana kaafi nahi hai. URL mein doosre ki id daalne par bhi block hona chahiye (`edit`, `update`, `destroy`). Yeh Authorization hai, Module 12 mein Policies se karenge."
+   }
+  }
+ ],
+ "versionDiff": {
+  "heading": "User access aur redirects: Laravel 11, 12 aur 13",
+  "intro": "`Auth::user()`, `@auth`, `auth` middleware teeno versions mein same hain.",
+  "items": {
+   "11": "Redirects `bootstrap/app.php` mein `redirectGuestsTo()` / `redirectUsersTo()` se (Laravel 10 ke `Authenticate` middleware ki jagah).",
+   "12": "Same as 11.",
+   "13": "Same as 11."
+  }
+ },
+ "errors": [
+  {
+   "error": "Attempt to read property \"name\" on null",
+   "cause": "`Auth::user()` guest ke liye null hai.",
+   "fix": "Route par `auth` middleware lagao, ya `@auth`/`Auth::check()` se check karo."
+  },
+  {
+   "error": "Route [login] not defined.",
+   "cause": "`auth` middleware ko redirect ka login route nahi mila.",
+   "fix": "`->name('login')` wala route banao, ya `redirectGuestsTo()` set karo."
+  },
+  {
+   "error": "Login ke baad bhi page par 'Login' link dikh raha hai",
+   "cause": "`@auth`/`@guest` check ya session setup galat.",
+   "fix": "Session driver aur cookie check karo, aur `@auth` blocks sahi lagao."
+  }
+ ],
+ "debug": {
+  "body": "Current user aur middleware Tinker/`route:list` se dekho.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan route:list --name=products -v\nphp artisan about"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Routes protect karo:",
+  "tasks": [
+   "Dashboard route par `auth` middleware lagao",
+   "Products ke index/show public aur baaki protected banao",
+   "Navbar mein `@auth` / `@guest` se Login ya Logout dikhao",
+   "`redirectGuestsTo('/signin')` set karke dekho ki guest kahan jaata hai"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Controller mein logged-in user kaise milta hai?",
+   "options": [
+    "User::find()",
+    "$request->user()",
+    "session('user')",
+    "auth_user()"
+   ],
+   "answer": 1,
+   "why": "`$request->user()` ya `Auth::user()`."
+  },
+  {
+   "q": "`auth` middleware guest ko kahan bhejta hai?",
+   "options": [
+    "Home",
+    "`login` naam ke route par (default)",
+    "404",
+    "Dashboard"
+   ],
+   "answer": 1,
+   "why": "Default mein `login` route par."
+  },
+  {
+   "q": "Guest ke liye `Auth::user()` kya deta hai?",
+   "options": [
+    "Error",
+    "null",
+    "Empty User",
+    "false"
+   ],
+   "answer": 1,
+   "why": "Guest ke liye `null`."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Logged-in user kaise access karte hain?",
+   "a": "`Auth::user()`, `$request->user()`, `auth()->user()`, aur Blade mein `@auth`."
+  },
+  {
+   "q": "`auth` aur `guest` middleware mein farak?",
+   "a": "`auth` sirf logged-in users ko allow karta hai. `guest` sirf logged-out users ko."
+  },
+  {
+   "q": "Unauthenticated user ko redirect kaise customize karte hain?",
+   "a": "`bootstrap/app.php` mein `$middleware->redirectGuestsTo('/path')` se."
+  },
+  {
+   "q": "Sirf apne records dikhana authorization hai ya authentication?",
+   "a": "Authorization. Login hona authentication hai, apne records tak limit karna authorization (Policies)."
+  },
+  {
+   "q": "`Auth::check()` kya karta hai?",
+   "a": "User logged in hai ya nahi, true/false."
+  }
+ ],
+ "summary": [
+  "`$request->user()` / `Auth::user()` logged-in user deta hai (guest ke liye null).",
+  "`@auth` aur `@guest` Blade mein.",
+  "`auth` middleware routes ko protect karta hai, `guest` ulta.",
+  "Redirects `bootstrap/app.php` mein: `redirectGuestsTo`, `redirectUsersTo`.",
+  "Apne records tak limit karna authorization hai, aage Policies."
+ ]
+}

@@ -1,0 +1,201 @@
+{
+ "id": "m09-l03",
+ "title": "Create: Form, Validation aur Store",
+ "minutes": 45,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Create form banana (`@csrf`, `old()`, `@error`)",
+  "`$request->validate()` ke rules likhna",
+  "Checkbox (`boolean`) aur dropdown (`exists`) handle karna",
+  "Store ke baad redirect aur flash message dena"
+ ],
+ "prerequisites": [
+  "Read: Index aur Show (m09-l02)",
+  "Blade Directives (m05-l02)"
+ ],
+ "sections": [
+  {
+   "heading": "Create flow ka naksha",
+   "body": "Create do routes se hota hai: `GET /products/create` form dikhata hai (`create`), aur `POST /products` data save karta hai (`store`). Validation fail ho to user form par wapas jaata hai, errors aur purani values ke saath.",
+   "callout": {
+    "kind": "tip",
+    "text": "Pattern yaad rakho: **Form -> POST -> validate -> save -> redirect (flash message)**. Save ke baad kabhi seedha view return mat karo, redirect karo, warna refresh par dobara submit ho jaata hai."
+   }
+  },
+  {
+   "heading": "Form: create view",
+   "body": "Category dropdown ke liye categories controller se aati hain. Form partial lesson 05 mein alag karenge, abhi seedha likhte hain.",
+   "code": [
+    {
+     "file": "app/Http/Controllers/ProductController.php",
+     "lang": "php",
+     "code": "public function create()\n{\n    return view('products.create', [\n        'product' => new Product(),\n        'categories' => Category::orderBy('name')->get(),\n    ]);\n}\n"
+    },
+    {
+     "file": "resources/views/products/create.blade.php",
+     "lang": "html",
+     "code": "<x-layout>\n    <x-slot:title>Naya product</x-slot:title>\n\n    <h1>Naya product</h1>\n\n    <form method=\"POST\" action=\"{{ route('products.store') }}\">\n        @csrf\n\n        <label for=\"name\">Naam</label>\n        <input id=\"name\" name=\"name\" value=\"{{ old('name') }}\">\n        @error('name') <small>{{ $message }}</small> @enderror\n\n        <label for=\"category_id\">Category</label>\n        <select id=\"category_id\" name=\"category_id\">\n            <option value=\"\">-- chuno --</option>\n            @foreach ($categories as $category)\n                <option value=\"{{ $category->id }}\" @selected(old('category_id') == $category->id)>\n                    {{ $category->name }}\n                </option>\n            @endforeach\n        </select>\n        @error('category_id') <small>{{ $message }}</small> @enderror\n\n        <label for=\"sku\">SKU</label>\n        <input id=\"sku\" name=\"sku\" value=\"{{ old('sku') }}\">\n        @error('sku') <small>{{ $message }}</small> @enderror\n\n        <label for=\"price\">Price</label>\n        <input id=\"price\" name=\"price\" type=\"number\" step=\"0.01\" value=\"{{ old('price') }}\">\n        @error('price') <small>{{ $message }}</small> @enderror\n\n        <label for=\"stock\">Stock</label>\n        <input id=\"stock\" name=\"stock\" type=\"number\" value=\"{{ old('stock', 0) }}\">\n        @error('stock') <small>{{ $message }}</small> @enderror\n\n        <label for=\"description\">Description</label>\n        <textarea id=\"description\" name=\"description\">{{ old('description') }}</textarea>\n\n        <label><input type=\"checkbox\" name=\"is_active\" value=\"1\" @checked(old('is_active', true))> Active</label>\n\n        <button type=\"submit\">Save</button>\n    </form>\n</x-layout>\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`@csrf` zaroori hai, warna 419 error.",
+    "`old('name')` – validation fail hone par purani value wapas bharta hai.",
+    "`@error('name')` – us field ka message (`$message`).",
+    "`@selected` aur `@checked` – dropdown/checkbox ki state wapas set karte hain."
+   ]
+  },
+  {
+   "heading": "Store: validate aur save",
+   "body": "`validate()` galat data par apne aap form par wapas bhejta hai (errors + old input ke saath). Sahi data par sirf validated keys milti hain.",
+   "code": [
+    {
+     "file": "app/Http/Controllers/ProductController.php",
+     "lang": "php",
+     "code": "public function store(Request $request)\n{\n    $data = $request->validate([\n        'category_id' => ['required', 'exists:categories,id'],\n        'name'        => ['required', 'string', 'max:150'],\n        'sku'         => ['required', 'string', 'max:50', 'unique:products,sku'],\n        'description' => ['nullable', 'string'],\n        'price'       => ['required', 'numeric', 'min:0'],\n        'stock'       => ['required', 'integer', 'min:0'],\n    ]);\n\n    $data['is_active'] = $request->boolean('is_active');\n\n    $product = Product::create($data);\n\n    return redirect()\n        ->route('products.show', $product)\n        ->with('success', 'Product ban gaya.');\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`exists:categories,id` – category_id table mein maujood honi chahiye.",
+    "`unique:products,sku` – duplicate sku nahi.",
+    "Unchecked checkbox request mein aata hi nahi, isliye `$request->boolean('is_active')` use karte hain.",
+    "`->with('success', ...)` – flash message sirf agle request ke liye session mein rehta hai.",
+    "Validation rules ki poori list Module 10 mein detail se aayegi."
+   ],
+   "callout": {
+    "kind": "warn",
+    "text": "Kabhi `Product::create($request->all())` mat likho. Hamesha `validate()` ka returned array use karo (mass assignment se bachav)."
+   }
+  },
+  {
+   "heading": "Errors ek saath dikhana (optional)",
+   "body": "Agar sab errors ek jagah dikhane hon:",
+   "code": [
+    {
+     "file": "form ke upar",
+     "lang": "html",
+     "code": "@if ($errors->any())\n    <ul>\n        @foreach ($errors->all() as $error)\n            <li>{{ $error }}</li>\n        @endforeach\n    </ul>\n@endif\n"
+    }
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Create aur validation: Laravel 11, 12 aur 13",
+  "intro": "Form, `validate()`, `old()`, `@error` aur flash messages teeno versions mein same hain.",
+  "items": {
+   "11": "`$request->validate()`, `boolean()`, `exists`, `unique` rules aur `with()` flash available hain.",
+   "12": "Same as 11.",
+   "13": "Same as 11. Validation rules ke aur options Module 10 mein."
+  }
+ },
+ "errors": [
+  {
+   "error": "419 Page Expired",
+   "cause": "Form mein `@csrf` nahi hai.",
+   "fix": "Form ke andar `@csrf` likho."
+  },
+  {
+   "error": "Add [name] to fillable property to allow mass assignment on [App\\Models\\Product]",
+   "cause": "`$fillable` mein column missing hai.",
+   "fix": "Model ke `$fillable` mein sab form columns jodo."
+  },
+  {
+   "error": "Validation error dikh nahi raha / purani value wapas nahi aa rahi",
+   "cause": "View mein `@error` aur `old()` nahi lagaye.",
+   "fix": "Har field ke saath `value=\"{{ old('field') }}\"` aur `@error('field')` lagao."
+  },
+  {
+   "error": "Checkbox unchecked hone par bhi true save ho raha hai (ya hamesha false)",
+   "cause": "Checkbox request mein nahi aata aur `is_active` handle nahi kiya.",
+   "fix": "`$request->boolean('is_active')` use karo."
+  }
+ ],
+ "debug": {
+  "body": "Request mein kya aaya dekhne ke liye `dd($request->all())`, aur validation errors `$errors` mein.",
+  "code": [
+   {
+    "file": "controller",
+    "lang": "php",
+    "code": "dd($request->all());\n// ya log:\nlogger($request->all());\n"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Create flow banao:",
+  "tasks": [
+   "`create` view mein sab fields, `@csrf` aur dropdown banao",
+   "`store` mein `validate()` ke rules likho (category_id, name, sku, price, stock)",
+   "Checkbox ko `boolean()` se handle karo",
+   "Store ke baad redirect + `with('success', ...)` karo aur layout mein message dikhao"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Store ke baad kya karna chahiye?",
+   "options": [
+    "View return karo",
+    "Redirect karo",
+    "Kuch nahi",
+    "Page refresh"
+   ],
+   "answer": 1,
+   "why": "Redirect se refresh par dobara submit nahi hota (Post/Redirect/Get)."
+  },
+  {
+   "q": "Unchecked checkbox ke liye kya use karte hain?",
+   "options": [
+    "$request->checkbox()",
+    "$request->boolean('field')",
+    "$request->all()",
+    "isset hi nahi"
+   ],
+   "answer": 1,
+   "why": "Unchecked checkbox request mein aata hi nahi, `boolean()` false de deta hai."
+  },
+  {
+   "q": "`old('name')` kab kaam aata hai?",
+   "options": [
+    "Hamesha",
+    "Validation fail hone par form ko purani value se bharne ke liye",
+    "Database se padhne ke liye",
+    "Cache ke liye"
+   ],
+   "answer": 1,
+   "why": "Validation fail par input session mein flash hota hai aur `old()` use deta hai."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Post/Redirect/Get pattern kya hai?",
+   "a": "Form POST ke baad redirect, taaki refresh se form dobara submit na ho."
+  },
+  {
+   "q": "`validate()` fail hone par kya hota hai?",
+   "a": "User previous page par redirect hota hai, errors `$errors` mein aur input `old()` ke liye session mein."
+  },
+  {
+   "q": "Flash message kya hai?",
+   "a": "Session mein ek hi agle request ke liye rakha gaya message, `->with('key', 'value')` se."
+  },
+  {
+   "q": "`exists:` aur `unique:` rules kya karte hain?",
+   "a": "`exists` batata hai value kisi table mein maujood honi chahiye. `unique` batata hai value pehle se nahi honi chahiye."
+  },
+  {
+   "q": "Mass assignment se kaise bachte hain?",
+   "a": "`$fillable` aur validated data (`validate()`/`validated()`) use karke, `$request->all()` nahi."
+  }
+ ],
+ "summary": [
+  "Create: `create` (form) + `store` (save).",
+  "`@csrf`, `old()`, `@error` har form ke saath.",
+  "`validate()` -> `create()` -> redirect + flash.",
+  "Checkbox: `$request->boolean()`.",
+  "`$request->all()` se kabhi create mat karo."
+ ]
+}

@@ -1,0 +1,204 @@
+{
+ "id": "m09-l05",
+ "title": "Polish: Reusable Form, Flash Messages aur CRUD Checklist",
+ "minutes": 35,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Create aur edit form ko ek partial mein jodna (DRY)",
+  "Flash messages ko reusable component banana",
+  "Poore CRUD ka ek chhota feature test dekhna",
+  "CRUD ki common galtiyon ki checklist banana"
+ ],
+ "prerequisites": [
+  "Update aur Delete (m09-l04)",
+  "Blade Components (m05-l04)"
+ ],
+ "sections": [
+  {
+   "heading": "Form ko ek jagah rakhna",
+   "body": "Create aur edit form ki fields same hain. Dono mein copy-paste ki jagah ek **form partial** banao. `create` mein `new Product()` pass ho raha hai, isliye `$product->name` null hota hai aur `old('name', $product->name)` dono jagah kaam karta hai.",
+   "code": [
+    {
+     "file": "resources/views/products/_form.blade.php",
+     "lang": "html",
+     "code": "<label for=\"name\">Naam</label>\n<input id=\"name\" name=\"name\" value=\"{{ old('name', $product->name) }}\">\n@error('name') <small>{{ $message }}</small> @enderror\n\n<label for=\"category_id\">Category</label>\n<select id=\"category_id\" name=\"category_id\">\n    <option value=\"\">-- chuno --</option>\n    @foreach ($categories as $category)\n        <option value=\"{{ $category->id }}\"\n            @selected(old('category_id', $product->category_id) == $category->id)>\n            {{ $category->name }}\n        </option>\n    @endforeach\n</select>\n@error('category_id') <small>{{ $message }}</small> @enderror\n\n<label for=\"sku\">SKU</label>\n<input id=\"sku\" name=\"sku\" value=\"{{ old('sku', $product->sku) }}\">\n@error('sku') <small>{{ $message }}</small> @enderror\n\n<label for=\"price\">Price</label>\n<input id=\"price\" name=\"price\" type=\"number\" step=\"0.01\" value=\"{{ old('price', $product->price) }}\">\n@error('price') <small>{{ $message }}</small> @enderror\n\n<label for=\"stock\">Stock</label>\n<input id=\"stock\" name=\"stock\" type=\"number\" value=\"{{ old('stock', $product->stock ?? 0) }}\">\n@error('stock') <small>{{ $message }}</small> @enderror\n\n<label for=\"description\">Description</label>\n<textarea id=\"description\" name=\"description\">{{ old('description', $product->description) }}</textarea>\n\n<label>\n    <input type=\"checkbox\" name=\"is_active\" value=\"1\"\n        @checked(old('is_active', $product->exists ? $product->is_active : true))>\n    Active\n</label>\n",
+     "editable": true
+    },
+    {
+     "file": "resources/views/products/create.blade.php",
+     "lang": "html",
+     "code": "<x-layout>\n    <h1>Naya product</h1>\n    <form method=\"POST\" action=\"{{ route('products.store') }}\">\n        @csrf\n        @include('products._form')\n        <button type=\"submit\">Save</button>\n    </form>\n</x-layout>\n"
+    },
+    {
+     "file": "resources/views/products/edit.blade.php",
+     "lang": "html",
+     "code": "<x-layout>\n    <h1>{{ $product->name }} edit karo</h1>\n    <form method=\"POST\" action=\"{{ route('products.update', $product) }}\">\n        @csrf\n        @method('PUT')\n        @include('products._form')\n        <button type=\"submit\">Update</button>\n    </form>\n</x-layout>\n"
+    }
+   ],
+   "explain": [
+    "`@include('products._form')` parent view ke saare variables (`$product`, `$categories`) partial ko mil jaate hain.",
+    "`$product->exists` – `new Product()` par false, database se aaye model par true. Isse create mein 'Active' default checked rehta hai.",
+    "Ab form mein badlaav ek hi file mein karna padega."
+   ]
+  },
+  {
+   "heading": "Flash message component",
+   "body": "Success/error messages har page par chahiye. Ek chhota component banao aur layout mein ek baar lagao.",
+   "code": [
+    {
+     "file": "resources/views/components/flash.blade.php",
+     "lang": "html",
+     "code": "@if (session('success'))\n    <div role=\"status\" class=\"flash flash-success\">{{ session('success') }}</div>\n@endif\n\n@if (session('error'))\n    <div role=\"alert\" class=\"flash flash-error\">{{ session('error') }}</div>\n@endif\n",
+     "editable": true
+    },
+    {
+     "file": "layout mein",
+     "lang": "html",
+     "code": "<x-flash />"
+    }
+   ],
+   "explain": [
+    "`role=\"status\"` aur `role=\"alert\"` screen readers ko message announce karne mein madad karte hain.",
+    "Controller mein `->with('error', '...')` bhi isi tarah dikhega."
+   ]
+  },
+  {
+   "heading": "Real-world example: CRUD ka feature test (jhalak)",
+   "body": "Testing Module 21 mein detail se aayegi, par ek chhota test dekh lo jo store flow check karta hai. `php artisan test` se chalta hai. (Agar project Pest ke saath bana hai to syntax thoda alag hoga.)",
+   "code": [
+    {
+     "file": "tests/Feature/ProductCrudTest.php",
+     "lang": "php",
+     "code": "<?php\n\nnamespace Tests\\Feature;\n\nuse App\\Models\\Category;\nuse Illuminate\\Foundation\\Testing\\RefreshDatabase;\nuse Tests\\TestCase;\n\nclass ProductCrudTest extends TestCase\n{\n    use RefreshDatabase;\n\n    public function test_product_can_be_created(): void\n    {\n        $category = Category::factory()->create();\n\n        $response = $this->post('/products', [\n            'category_id' => $category->id,\n            'name' => 'Wireless Mouse',\n            'sku' => 'M-1',\n            'price' => 799,\n            'stock' => 5,\n        ]);\n\n        $this->assertDatabaseHas('products', ['sku' => 'M-1']);\n        $response->assertRedirect();\n    }\n\n    public function test_name_is_required(): void\n    {\n        $this->post('/products', [])->assertSessionHasErrors('name');\n    }\n}\n",
+     "editable": true
+    },
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan test"
+    }
+   ]
+  },
+  {
+   "heading": "CRUD checklist",
+   "body": "Har CRUD feature release karne se pehle yeh sab check karo:\n\n- Har POST/PUT/DELETE form mein `@csrf`, aur PUT/DELETE ke liye `@method`.\n- `create()`/`update()` mein `$request->all()` nahi, validated data.\n- `$fillable` mein sirf safe columns.\n- Index par `with()` se eager loading (N+1 nahi).\n- Store/update/destroy ke baad redirect + flash message.\n- Unique rule mein edit par `ignore()`.\n- Delete sirf form se, confirmation ke saath.\n- Pagination mein `withQueryString()`.\n- Login/permission ki zaroorat ho to Authentication aur Authorization modules ke baad lagao.",
+   "callout": {
+    "kind": "tip",
+    "text": "Agle module (Forms and Validation) mein hum yahi validation rules Form Request class mein nikaalenge, taaki controller aur patla ho jaaye."
+   }
+  }
+ ],
+ "versionDiff": {
+  "heading": "CRUD polish: Laravel 11, 12 aur 13",
+  "intro": "Partials, components aur tests teeno versions mein same kaam karte hain.",
+  "items": {
+   "11": "`@include`, anonymous components, `RefreshDatabase` aur `php artisan test` available hain.",
+   "12": "Same as 11.",
+   "13": "Same as 11. Naye project mein test framework (PHPUnit ya Pest) installer par chunna padta hai, apna project check karo."
+  }
+ },
+ "errors": [
+  {
+   "error": "Undefined variable $product (partial mein)",
+   "cause": "Create view se `$product` pass nahi hua (`new Product()`).",
+   "fix": "`create()` mein `'product' => new Product()` bhejo."
+  },
+  {
+   "error": "Flash message dikh nahi raha",
+   "cause": "Layout mein `<x-flash />` nahi hai, ya redirect ke baad dusre redirect mein session kho gaya.",
+   "fix": "Layout mein `<x-flash />` lagao aur ek hi redirect rakho."
+  },
+  {
+   "error": "Test mein 419 / session error aa raha hai",
+   "cause": "Feature test mein CSRF automatically bypass hota hai; error aaye to routes ya middleware galat hain.",
+   "fix": "`route:list` check karo aur test mein sahi URL/method use karo."
+  }
+ ],
+ "debug": {
+  "body": "CRUD ki har step ko test se ya Tinker se baar-baar check karo.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan test --filter=ProductCrudTest\nphp artisan route:list --name=products"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Polish karo:",
+  "tasks": [
+   "`_form.blade.php` partial banao aur create/edit dono mein `@include` karo",
+   "`<x-flash />` component layout mein lagao",
+   "`ProductCrudTest` ke do tests chalao aur ek aur test (update) likho",
+   "Checklist ke har point ko apne app par verify karo"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Create aur edit form ko ek jagah rakhne ke liye kya karte hain?",
+   "options": [
+    "Copy-paste",
+    "Partial (`_form.blade.php`) aur `@include`",
+    "Do alag controllers",
+    "Sirf JavaScript"
+   ],
+   "answer": 1,
+   "why": "Form partial se badlaav ek hi jagah karna padta hai."
+  },
+  {
+   "q": "`new Product()` ko create view mein kyun pass karte hain?",
+   "options": [
+    "Zaroori nahi",
+    "Taaki form partial `$product->name` jaisi cheezein bina error ke use kar sake",
+    "Database save ke liye",
+    "Cache ke liye"
+   ],
+   "answer": 1,
+   "why": "Edit aur create dono mein `$product` variable maujood rehta hai."
+  },
+  {
+   "q": "Test chalane ki command?",
+   "options": [
+    "php artisan run:test",
+    "php artisan test",
+    "phpunit hi sirf",
+    "php test"
+   ],
+   "answer": 1,
+   "why": "`php artisan test` tests chalata hai."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Create aur edit form ka duplication kaise hataate hain?",
+   "a": "Ek form partial banakar dono views mein `@include` karte hain, aur `old('field', $model->field)` use karte hain."
+  },
+  {
+   "q": "Flash message ko reusable kaise banate hain?",
+   "a": "Ek Blade component (`<x-flash />`) banakar layout mein ek baar lagate hain."
+  },
+  {
+   "q": "CRUD mein sabse aam galtiyan kaunsi hain?",
+   "a": "`@csrf`/`@method` bhoolna, `$request->all()` se create, N+1, unique rule mein ignore na lagana, delete GET se karna."
+  },
+  {
+   "q": "`$model->exists` kya batata hai?",
+   "a": "Model database se aaya hai ya naya (unsaved) hai."
+  },
+  {
+   "q": "Feature test mein `RefreshDatabase` ka kya kaam hai?",
+   "a": "Har test ke liye database ko clean state mein reset karta hai."
+  }
+ ],
+ "summary": [
+  "Form partial se create/edit ka duplication hat jaata hai.",
+  "Flash component layout mein ek baar.",
+  "`php artisan test` se CRUD flow ko verify karo.",
+  "Checklist: csrf, validated data, eager loading, redirect, ignore(), DELETE form.",
+  "Agla: Form Request se validation ko controller se nikaalna."
+ ]
+}

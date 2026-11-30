@@ -1,0 +1,210 @@
+{
+ "id": "m11-l06",
+ "title": "Remember Me, Rate Limiting aur Starter Kits ka istemaal",
+ "minutes": 40,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "'Remember me' kaise kaam karta hai samajhna",
+  "Login par rate limiting (`RateLimiter`) lagana",
+  "`throttle` middleware ka use jaanna",
+  "Starter kit ke andar kya milta hai (Fortify, 2FA) jaanna",
+  "Auth ki security checklist banana"
+ ],
+ "prerequisites": [
+  "Email Verification aur Password Confirmation (m11-l05)"
+ ],
+ "sections": [
+  {
+   "heading": "Remember me",
+   "body": "Normal session browser band hone ya kuch der baad khatam ho sakta hai. 'Remember me' checkbox login par `attempt()` ka doosra argument `true` karta hai, to Laravel ek lambi chalne wali cookie aur `users.remember_token` column use karta hai.",
+   "code": [
+    {
+     "file": "LoginController::store()",
+     "lang": "php",
+     "code": "if (Auth::attempt($credentials, $request->boolean('remember'))) {\n    $request->session()->regenerate();\n\n    return redirect()->intended(route('dashboard'));\n}\n"
+    },
+    {
+     "file": "login form",
+     "lang": "html",
+     "code": "<label>\n    <input type=\"checkbox\" name=\"remember\" value=\"1\"> Mujhe yaad rakho\n</label>\n"
+    },
+    {
+     "file": "check",
+     "lang": "php",
+     "code": "Auth::viaRemember();   // true: user cookie se login hua\n"
+    }
+   ],
+   "explain": [
+    "`$request->boolean('remember')` unchecked checkbox ko `false` bana deta hai.",
+    "Public/shared computer par 'remember me' khatarnak ho sakta hai, isliye checkbox default mein unchecked rakho.",
+    "Password reset par `setRememberToken(Str::random(60))` purane remember cookies ko invalid karta hai."
+   ]
+  },
+  {
+   "heading": "Real-world example: Brute force se bachav",
+   "body": "Koi bot ek email par hazaaron passwords try kar sakta hai. Login par rate limit lagao: ek email+IP se 5 se zyada fail attempts par kuch der rok do.",
+   "code": [
+    {
+     "file": "LoginController::store()",
+     "lang": "php",
+     "code": "use Illuminate\\Support\\Facades\\RateLimiter;\nuse Illuminate\\Support\\Str;\nuse Illuminate\\Validation\\ValidationException;\n\npublic function store(Request $request)\n{\n    $credentials = $request->validate([\n        'email'    => ['required', 'email'],\n        'password' => ['required'],\n    ]);\n\n    $key = Str::lower($request->email).'|'.$request->ip();\n\n    if (RateLimiter::tooManyAttempts($key, 5)) {\n        $seconds = RateLimiter::availableIn($key);\n\n        throw ValidationException::withMessages([\n            'email' => \"Bahut zyada koshishein. {$seconds} second baad try karo.\",\n        ]);\n    }\n\n    if (! Auth::attempt($credentials, $request->boolean('remember'))) {\n        RateLimiter::hit($key);   // 1 fail darj karo\n\n        return back()->withErrors(['email' => 'Email ya password galat hai.'])->onlyInput('email');\n    }\n\n    RateLimiter::clear($key);     // sahi login par counter reset\n    $request->session()->regenerate();\n\n    return redirect()->intended(route('dashboard'));\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`tooManyAttempts($key, 5)` – is key ne 5 baar fail kiya?",
+    "`hit($key)` – ek failed attempt darj (default window 60 second).",
+    "`availableIn($key)` – kitni der baad dobara try kar sakte ho.",
+    "`clear($key)` – sahi login par counter reset.",
+    "Key mein email aur IP dono rakhne se ek user ko doosre ke naam par block nahi kiya ja sakta."
+   ]
+  },
+  {
+   "heading": "throttle middleware",
+   "body": "Simple limits ke liye route par `throttle` middleware kaafi hota hai:",
+   "code": [
+    {
+     "file": "routes/web.php",
+     "lang": "php",
+     "code": "Route::post('/login', [LoginController::class, 'store'])\n    ->middleware('throttle:5,1');   // 1 minute mein 5 requests\n"
+    }
+   ],
+   "explain": [
+    "`throttle:5,1` = 5 requests per 1 minute (IP/user ke hisaab se).",
+    "Custom named limiters `RateLimiter::for('login', ...)` se `AppServiceProvider` mein banate hain. Detail Module 22 (Security and Performance) mein."
+   ]
+  },
+  {
+   "heading": "Starter kit ke andar kya milta hai",
+   "body": "Starter kit (Fortify par bana) lagao to yeh sab ready milta hai: login, registration, password reset, email verification, password confirmation, aur 2FA. Fortify ke features `config/fortify.php` mein on/off hote hain.",
+   "code": [
+    {
+     "file": "config/fortify.php (idea)",
+     "lang": "php",
+     "code": "use Laravel\\Fortify\\Features;\n\n'features' => [\n    Features::registration(),\n    Features::resetPasswords(),\n    Features::emailVerification(),\n    Features::twoFactorAuthentication(),\n],\n"
+    }
+   ],
+   "explain": [
+    "Reports ke hisaab se Laravel 13 ke starter kits mein TOTP two-factor authentication (authenticator app wala) aur passkeys ke options bhi aate hain. Apna kit kya deta hai, uski config aur docs dekho.",
+    "Kit ka code padhna manual auth seekhne ka behtareen tareeka hai: `LoginRequest`, rate limiting, session regenerate sab wahi pattern hai jo humne yahan seekha."
+   ]
+  },
+  {
+   "heading": "Authentication security checklist",
+   "body": "Har project mein:\n\n- Passwords hashed (`hashed` cast), `md5`/`sha1` kabhi nahi.\n- Login/register ke baad `session()->regenerate()`, logout par `invalidate()` + `regenerateToken()`.\n- Generic login error message.\n- Login par rate limiting.\n- Password reset links expire hon, `password.reset` route sahi ho.\n- Production mein `APP_DEBUG=false`, HTTPS, aur secure session cookies (`SESSION_SECURE_COOKIE`).\n- Email verification aur sensitive actions par password confirmation.\n- Production project mein starter kit ya Fortify ko pehle consider karo."
+  }
+ ],
+ "versionDiff": {
+  "heading": "Rate limiting aur starter kits: Laravel 11, 12 aur 13",
+  "intro": "`Auth::attempt`, `RateLimiter`, `throttle` middleware teeno versions mein same hain.",
+  "items": {
+   "11": "Breeze/Jetstream (Fortify par Jetstream) se auth scaffolding; manual auth ka code same.",
+   "12": "Naye starter kits Fortify par; Breeze/Jetstream ab updates nahi lete.",
+   "13": "Starter kits Fortify par; reports ke hisaab se 2FA (`Features::twoFactorAuthentication()`) aur passkeys options. Official starter kit docs dekho."
+  }
+ },
+ "errors": [
+  {
+   "error": "Login par 429 Too Many Requests",
+   "cause": "`throttle` ya `RateLimiter` ki limit paar ho gayi.",
+   "fix": "Kuch der ruko, ya limit/decay badlo, aur `RateLimiter::clear($key)` testing mein."
+  },
+  {
+   "error": "'Remember me' ke baad bhi logout ho jaata hai",
+   "cause": "`remember_token` column nahi hai ya cookie/domain/HTTPS ki problem.",
+   "fix": "`users` table mein `remember_token` check karo aur cookie settings dekho."
+  },
+  {
+   "error": "Rate limiter sab users ko block kar raha hai",
+   "cause": "Key mein sirf IP hai (shared network).",
+   "fix": "Key mein email aur IP dono rakho."
+  }
+ ],
+ "debug": {
+  "body": "Rate limiter ka status Tinker mein dekho.",
+  "code": [
+   {
+    "file": "Tinker",
+    "lang": "php",
+    "code": "use Illuminate\\Support\\Facades\\RateLimiter;\n\nRateLimiter::attempts('test@example.com|127.0.0.1');\nRateLimiter::clear('test@example.com|127.0.0.1');\n"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Login ko mazboot banao:",
+  "tasks": [
+   "Login form mein 'Mujhe yaad rakho' checkbox lagao",
+   "`RateLimiter` se 5 fail attempts par block lagao",
+   "Route par `throttle:5,1` lagao aur 429 dekho",
+   "Naye project mein starter kit lagao aur uske `LoginRequest` ka rate limiting code padho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "'Remember me' ke liye `attempt()` mein kya dete hain?",
+   "options": [
+    "Doosra argument true",
+    "Teesra argument",
+    "Alag method",
+    "Kuch nahi"
+   ],
+   "answer": 0,
+   "why": "`Auth::attempt($credentials, $remember)`."
+  },
+  {
+   "q": "`RateLimiter::hit($key)` kya karta hai?",
+   "options": [
+    "Counter reset",
+    "Ek attempt darj karta hai",
+    "Limit hatata hai",
+    "User block karta hai hamesha"
+   ],
+   "answer": 1,
+   "why": "Failed attempt ko count mein jodta hai."
+  },
+  {
+   "q": "Rate limit key mein kya rakhna chahiye?",
+   "options": [
+    "Sirf IP",
+    "Email aur IP",
+    "Sirf password",
+    "Kuch nahi"
+   ],
+   "answer": 1,
+   "why": "Email aur IP dono, taaki shared network par sab block na ho."
+  }
+ ],
+ "interview": [
+  {
+   "q": "'Remember me' kaise kaam karta hai?",
+   "a": "`attempt($credentials, true)` ek lambi cookie aur `users.remember_token` use karta hai, taaki session khatam hone par bhi user pehchana jaye."
+  },
+  {
+   "q": "Brute force se kaise bachte hain?",
+   "a": "Login par rate limiting (`RateLimiter` ya `throttle`), strong passwords aur generic errors."
+  },
+  {
+   "q": "`throttle:5,1` ka matlab?",
+   "a": "1 minute mein maximum 5 requests."
+  },
+  {
+   "q": "Starter kit mein kya milta hai?",
+   "a": "Login, registration, password reset, email verification, password confirmation aur 2FA, Fortify ke through."
+  },
+  {
+   "q": "Production auth ke liye manual ya kit?",
+   "a": "Kit/Fortify, kyunki wo security best practices ke saath tested hote hain; manual sirf seekhne ya khaas flows ke liye."
+  }
+ ],
+ "summary": [
+  "'Remember me': `attempt($credentials, $remember)` aur `remember_token`.",
+  "`RateLimiter` ya `throttle` se brute force rokna.",
+  "Key = email + IP.",
+  "Starter kit (Fortify) mein login se 2FA tak sab ready.",
+  "Auth security checklist: hashing, session regenerate, generic errors, rate limiting, HTTPS."
+ ]
+}

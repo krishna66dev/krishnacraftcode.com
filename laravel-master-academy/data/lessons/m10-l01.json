@@ -1,0 +1,200 @@
+{
+ "id": "m10-l01",
+ "title": "Validation Basics: validate(), Rules aur Errors",
+ "minutes": 40,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Validation kyun zaroori hai samajhna",
+  "`$request->validate()` aur rules ka syntax (string aur array) jaanna",
+  "Common rules (`required`, `string`, `max`, `email`, `unique`, `exists`...) use karna",
+  "Nested fields ke liye dot syntax aur `bail` jaanna",
+  "Errors Blade mein dikhana"
+ ],
+ "prerequisites": [
+  "CRUD Operations (Module 09)",
+  "Blade Basics (Module 05)"
+ ],
+ "sections": [
+  {
+   "heading": "Validation kyun?",
+   "body": "User ka diya hua data kabhi bharose ke laayak nahi hota: khali, galat format, ya jaan-bujh ke galat. Validation database mein jaane se pehle data ko check karta hai. Laravel mein yeh bahut aasan hai: rules likho, baaki Laravel sambhalta hai.",
+   "callout": {
+    "kind": "warn",
+    "text": "Validation sirf user ko madad karne ke liye nahi, security ke liye bhi zaroori hai. Hamesha server par validate karo, browser ka `required` attribute kaafi nahi."
+   }
+  },
+  {
+   "heading": "validate() aur rules",
+   "body": "Controller mein `$request->validate([...])` likho. Rules `|` se jod ke ya array mein likh sakte ho. Fail hone par Laravel user ko pichhle page par bhej deta hai (errors aur purane input ke saath). Pass hone par validated data ka array milta hai.",
+   "code": [
+    {
+     "file": "app/Http/Controllers/PostController.php",
+     "lang": "php",
+     "code": "public function store(Request $request)\n{\n    $validated = $request->validate([\n        'title' => 'required|string|max:255|unique:posts,title',\n        'body'  => ['required', 'string', 'min:20'],\n        'email' => ['required', 'email'],\n        'category_id' => ['required', 'exists:categories,id'],\n        'published_at' => ['nullable', 'date'],\n    ]);\n\n    Post::create($validated);\n\n    return redirect()->route('posts.index')->with('success', 'Post ban gayi.');\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "Rules string (`'required|max:255'`) ya array dono tarah likh sakte ho. Array tab behtar jab rule mein `|` ya object (jaise `Rule::unique()`) ho.",
+    "Rules usi order mein check hote hain jis order mein likhe hain.",
+    "`nullable` – khali (null) allow hai, aur khali hone par baaki rules skip ho jaate hain.",
+    "`$validated` mein sirf wahi keys aati hain jinke rules likhe the."
+   ]
+  },
+  {
+   "heading": "Real-world example: Common rules ki cheat sheet",
+   "body": "Roz ke kaam ke rules:",
+   "code": [
+    {
+     "file": "rules ka sample",
+     "lang": "php",
+     "code": "[\n    'name'     => ['required', 'string', 'max:100'],\n    'email'    => ['required', 'email', 'unique:users,email'],\n    'age'      => ['required', 'integer', 'between:18,60'],\n    'phone'    => ['required', 'digits:10'],\n    'website'  => ['nullable', 'url'],\n    'status'   => ['required', 'in:draft,published'],\n    'terms'    => ['accepted'],\n    'joined'   => ['required', 'date', 'before_or_equal:today'],\n    'price'    => ['required', 'numeric', 'min:0'],\n]\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`email`, `url`, `date`, `integer`, `numeric`, `boolean`, `array` – format ke rules.",
+    "`min`/`max`/`between` – string par length, number par value, file par KB size.",
+    "`in:a,b` – sirf diye gaye options.",
+    "`accepted` – checkbox (jaise 'Terms maan'). `confirmed` – `password_confirmation` field se match.",
+    "`exists:table,column` aur `unique:table,column` – database ke saath check."
+   ]
+  },
+  {
+   "heading": "Errors dikhana, nested fields aur bail",
+   "body": "Blade mein `@error` ya `$errors` se. Nested data ke liye dot syntax. `bail` ek field par pehli failure ke baad ruk jaata hai.",
+   "code": [
+    {
+     "file": "resources/views/posts/create.blade.php",
+     "lang": "html",
+     "code": "<input name=\"title\" value=\"{{ old('title') }}\">\n@error('title')\n    <small>{{ $message }}</small>\n@enderror\n\n{{-- Saare errors --}}\n@if ($errors->any())\n    <ul>\n        @foreach ($errors->all() as $error)\n            <li>{{ $error }}</li>\n        @endforeach\n    </ul>\n@endif\n",
+     "editable": true
+    },
+    {
+     "file": "controller",
+     "lang": "php",
+     "code": "$request->validate([\n    'title' => ['bail', 'required', 'unique:posts', 'max:255'],\n    'author.name' => ['required', 'string'],   // nested: author[name]\n    'tags.*' => ['string'],                    // array ke har item par\n]);\n"
+    }
+   ],
+   "explain": [
+    "`@error('title') ... $message` – us field ka pehla error message.",
+    "`$errors->first('title')`, `$errors->has('title')`, `$errors->all()` bhi kaam aate hain.",
+    "`bail` – `unique` fail ho gaya to `max` check nahi hoga.",
+    "`'author.name'` – form field `author[name]`. `'tags.*'` – array ke har element ke liye."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Validation: Laravel 11, 12 aur 13",
+  "intro": "`validate()`, rules aur `@error` teeno versions mein same hain.",
+  "items": {
+   "11": "`$request->validate()`, rule strings aur arrays, `bail`, dot syntax available hain.",
+   "12": "Same as 11.",
+   "13": "Same as 11. 13 docs ke validation page mein bhi yahi quickstart hai."
+  }
+ },
+ "errors": [
+  {
+   "error": "Errors dikh nahi rahe / purani value wapas nahi aa rahi",
+   "cause": "View mein `@error` aur `old()` nahi lagaye ya form `GET` request se aaya.",
+   "fix": "`@error('field')` aur `value=\"{{ old('field') }}\"` lagao. Form POST hona chahiye."
+  },
+  {
+   "error": "The title has already been taken",
+   "cause": "`unique` rule ke hisaab se wahi title pehle se hai.",
+   "fix": "Alag value do ya update mein `Rule::unique()->ignore(...)` use karo."
+  },
+  {
+   "error": "The category id field must exist in categories (ya The selected category id is invalid)",
+   "cause": "`exists` rule: bheji hui id table mein nahi hai.",
+   "fix": "Dropdown ki values sahi hain ye check karo."
+  }
+ ],
+ "debug": {
+  "body": "Kya validate hua aur kya error aaya dekhne ke liye `dd($request->all())` ya `$errors->all()`.",
+  "code": [
+   {
+    "file": "controller ya view",
+    "lang": "php",
+    "code": "dd($request->all());\n// view mein: {{ json_encode($errors->all()) }}\n"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Pehla validated form banao:",
+  "tasks": [
+   "`posts` ke liye `store` mein title, body, email, category_id ke rules likho",
+   "Form mein har field ke saath `@error` aur `old()` lagao",
+   "`bail` aur nested `author.name` rule try karo",
+   "Galat data bhej ke dekho ki errors aur purani values wapas aati hain"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "`$request->validate()` fail hone par kya hota hai?",
+   "options": [
+    "500 error",
+    "User pichhle page par errors ke saath wapas jaata hai",
+    "Data save ho jaata hai",
+    "Kuch nahi"
+   ],
+   "answer": 1,
+   "why": "Laravel redirect back karta hai, errors aur old input session mein flash hote hain."
+  },
+  {
+   "q": "`nullable` ka matlab?",
+   "options": [
+    "Field zaroori hai",
+    "Field khali (null) ho sakti hai",
+    "Field delete hogi",
+    "Field unique hai"
+   ],
+   "answer": 1,
+   "why": "`nullable` null/khali allow karta hai."
+  },
+  {
+   "q": "`bail` kya karta hai?",
+   "options": [
+    "Sab rules skip",
+    "Field par pehli failure ke baad baaki rules rok deta hai",
+    "Database rollback",
+    "Cache clear"
+   ],
+   "answer": 1,
+   "why": "`bail` us field ke baaki rules nahi chalata."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Server-side validation kyun zaroori hai?",
+   "a": "Browser-side checks bypass kiye ja sakte hain. Security ke liye server par validate karna zaroori hai."
+  },
+  {
+   "q": "`validate()` aur `validated()` mein kya farak?",
+   "a": "`$request->validate([...])` rules chalata hai aur validated data return karta hai. `validated()` Form Request mein already-validated data deta hai."
+  },
+  {
+   "q": "`nullable` aur `sometimes` mein farak?",
+   "a": "`nullable` null ko allow karta hai. `sometimes` rules ko tabhi lagata hai jab field request mein maujood ho."
+  },
+  {
+   "q": "Nested aur array fields kaise validate karte hain?",
+   "a": "Dot syntax: `'author.name'`, aur har element ke liye `'tags.*'`."
+  },
+  {
+   "q": "Validation fail par errors kahan jaate hain?",
+   "a": "Session mein flash hote hain aur Blade ke `$errors` / `@error` se milte hain."
+  }
+ ],
+ "summary": [
+  "Hamesha server par validate karo.",
+  "`$request->validate([...])` rules chalata hai aur validated array deta hai.",
+  "Common rules: `required`, `string`, `max`, `email`, `unique`, `exists`, `in`, `confirmed`.",
+  "Errors `@error` aur `old()` se dikhao.",
+  "Nested ke liye dot syntax, `bail` pehli failure par ruk jaata hai."
+ ]
+}

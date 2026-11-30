@@ -1,0 +1,195 @@
+{
+ "id": "m09-l04",
+ "title": "Update aur Delete: Edit Form, PUT aur DELETE",
+ "minutes": 40,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Edit form ko purane data se bharna",
+  "`@method('PUT')` aur `@method('DELETE')` use karna",
+  "Update mein `unique` rule ke saath `ignore` lagana",
+  "Delete confirmation aur flash messages dena"
+ ],
+ "prerequisites": [
+  "Create: Form, Validation aur Store (m09-l03)"
+ ],
+ "sections": [
+  {
+   "heading": "Edit form",
+   "body": "`edit` method product aur categories view ko deta hai. Form ka `action` `products.update` hota hai aur `@method('PUT')` HTTP method badal deta hai (HTML form sirf GET/POST bhej sakta hai).",
+   "code": [
+    {
+     "file": "app/Http/Controllers/ProductController.php",
+     "lang": "php",
+     "code": "public function edit(Product $product)\n{\n    return view('products.edit', [\n        'product' => $product,\n        'categories' => Category::orderBy('name')->get(),\n    ]);\n}\n"
+    },
+    {
+     "file": "resources/views/products/edit.blade.php (form ka shuru)",
+     "lang": "html",
+     "code": "<form method=\"POST\" action=\"{{ route('products.update', $product) }}\">\n    @csrf\n    @method('PUT')\n\n    <input name=\"name\" value=\"{{ old('name', $product->name) }}\">\n    @error('name') <small>{{ $message }}</small> @enderror\n\n    <select name=\"category_id\">\n        @foreach ($categories as $category)\n            <option value=\"{{ $category->id }}\"\n                @selected(old('category_id', $product->category_id) == $category->id)>\n                {{ $category->name }}\n            </option>\n        @endforeach\n    </select>\n\n    <input name=\"sku\" value=\"{{ old('sku', $product->sku) }}\">\n    <input name=\"price\" type=\"number\" step=\"0.01\" value=\"{{ old('price', $product->price) }}\">\n    <input name=\"stock\" type=\"number\" value=\"{{ old('stock', $product->stock) }}\">\n    <textarea name=\"description\">{{ old('description', $product->description) }}</textarea>\n\n    <label><input type=\"checkbox\" name=\"is_active\" value=\"1\"\n        @checked(old('is_active', $product->is_active))> Active</label>\n\n    <button type=\"submit\">Update</button>\n</form>\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`old('name', $product->name)` – pehle validation ki purani value, nahi to database ki value.",
+    "`@method('PUT')` – Laravel is request ko PUT maan leta hai.",
+    "Create form ki fields yahan bhi aati hain, isliye lesson 05 mein partial banayenge."
+   ]
+  },
+  {
+   "heading": "Update: unique rule mein ignore",
+   "body": "Edit karte waqt SKU wahi rehne par `unique` rule fail na ho, isliye apni row ko ignore karna padta hai.",
+   "code": [
+    {
+     "file": "app/Http/Controllers/ProductController.php",
+     "lang": "php",
+     "code": "use Illuminate\\Validation\\Rule;\n\npublic function update(Request $request, Product $product)\n{\n    $data = $request->validate([\n        'category_id' => ['required', 'exists:categories,id'],\n        'name'        => ['required', 'string', 'max:150'],\n        'sku'         => ['required', 'string', 'max:50',\n                          Rule::unique('products', 'sku')->ignore($product->id)],\n        'description' => ['nullable', 'string'],\n        'price'       => ['required', 'numeric', 'min:0'],\n        'stock'       => ['required', 'integer', 'min:0'],\n    ]);\n\n    $data['is_active'] = $request->boolean('is_active');\n\n    $product->update($data);\n\n    return redirect()\n        ->route('products.show', $product)\n        ->with('success', 'Product update ho gaya.');\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`Rule::unique('products', 'sku')->ignore($product->id)` – isi product ko duplicate check se bahar rakhta hai.",
+    "`$product->update($data)` – fillable columns badalta hai aur `updated_at` bharta hai.",
+    "Store aur update ke rules lagbhag same hain, isliye Form Request (Module 10) mein ek jagah rakhna behtar hoga."
+   ]
+  },
+  {
+   "heading": "Delete",
+   "body": "Delete ke liye form mein `@method('DELETE')` aur ek chhoti confirmation:",
+   "code": [
+    {
+     "file": "resources/views/products/show.blade.php",
+     "lang": "html",
+     "code": "<form method=\"POST\" action=\"{{ route('products.destroy', $product) }}\"\n      onsubmit=\"return confirm('Pakka delete karna hai?')\">\n    @csrf\n    @method('DELETE')\n    <button type=\"submit\">Delete</button>\n</form>\n"
+    },
+    {
+     "file": "app/Http/Controllers/ProductController.php",
+     "lang": "php",
+     "code": "public function destroy(Product $product)\n{\n    $product->delete();\n\n    return redirect()\n        ->route('products.index')\n        ->with('success', 'Product delete ho gaya.');\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "Delete hamesha **form + POST (spoofed DELETE)** se karo, link (`<a>`) se nahi, kyunki GET request se data badalna khatarnak hai.",
+    "`confirm()` ek simple JavaScript confirmation hai. Better dialog ke liye SweetAlert2 jaise tool baad mein.",
+    "Agar `SoftDeletes` laga hai (Module 07) to yeh soft delete hoga aur record recover ho sakta hai."
+   ],
+   "callout": {
+    "kind": "warn",
+    "text": "Delete link `<a href=\"/products/5/delete\">` jaisa kabhi mat banao. Search engines ya prefetch use khol ke data delete kar sakte hain. Hamesha DELETE form."
+   }
+  }
+ ],
+ "versionDiff": {
+  "heading": "Update aur delete: Laravel 11, 12 aur 13",
+  "intro": "`@method`, `Rule::unique()->ignore()`, `update()` aur `delete()` teeno versions mein same hain.",
+  "items": {
+   "11": "`@method('PUT')`, `@method('DELETE')`, `Rule::unique(...)->ignore(...)` available hain.",
+   "12": "Same as 11.",
+   "13": "Same as 11."
+  }
+ },
+ "errors": [
+  {
+   "error": "The PUT method is not supported for route products/5. Supported methods: GET, HEAD.",
+   "cause": "Form mein `@method('PUT')` nahi hai.",
+   "fix": "Form ke andar `@method('PUT')` (aur DELETE ke liye `@method('DELETE')`) likho."
+  },
+  {
+   "error": "The sku has already been taken (apna hi sku rakhne par)",
+   "cause": "`unique` rule mein current row ko ignore nahi kiya.",
+   "fix": "`Rule::unique('products', 'sku')->ignore($product->id)`."
+  },
+  {
+   "error": "419 Page Expired on delete",
+   "cause": "Delete form mein `@csrf` nahi hai.",
+   "fix": "Form ke andar `@csrf` rakho."
+  }
+ ],
+ "debug": {
+  "body": "Route aur HTTP method ka match `route:list` mein dekho.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan route:list --name=products"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Update aur delete jodo:",
+  "tasks": [
+   "`edit` view banao jisme `old('field', $product->field)` ho",
+   "`update` mein `Rule::unique()->ignore()` lagao",
+   "Show page par DELETE form aur `confirm()` jodo",
+   "Update aur delete ke baad flash message dikhao aur check karo ki sku badle bina update chalta hai"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "HTML form se PUT bhejne ke liye kya karte hain?",
+   "options": [
+    "method=\"PUT\" likhte hain",
+    "`@method('PUT')` aur method POST",
+    "JavaScript zaroori",
+    "Link banate hain"
+   ],
+   "answer": 1,
+   "why": "Form POST hota hai aur `@method('PUT')` use PUT bana deta hai."
+  },
+  {
+   "q": "Edit mein `unique` rule mein kya lagana padta hai?",
+   "options": [
+    "Kuch nahi",
+    "->ignore($product->id)",
+    "->skip()",
+    "->allow()"
+   ],
+   "answer": 1,
+   "why": "Apni row ko ignore karna padta hai."
+  },
+  {
+   "q": "Delete ke liye link kyun nahi banate?",
+   "options": [
+    "Dikhta kharab hai",
+    "GET se data badalna khatarnak hai",
+    "Slow hai",
+    "Kaam nahi karta"
+   ],
+   "answer": 1,
+   "why": "Delete hamesha form + DELETE method se, kyunki GET se data badalna safe nahi."
+  }
+ ],
+ "interview": [
+  {
+   "q": "HTML forms PUT/DELETE kaise bhejte hain?",
+   "a": "Form POST hota hai aur `@method('PUT')` ek hidden `_method` field jodta hai, jise Laravel padh leta hai."
+  },
+  {
+   "q": "Update mein `unique` rule ka problem kya hai?",
+   "a": "Apna hi value duplicate lagta hai. `Rule::unique(...)->ignore($model->id)` se solve hota hai."
+  },
+  {
+   "q": "Delete GET se kyun nahi karte?",
+   "a": "GET safe operation hona chahiye. Crawlers ya prefetch GET links khol ke data delete kar sakte hain."
+  },
+  {
+   "q": "`$product->update($data)` kya karta hai?",
+   "a": "Fillable attributes badal kar save karta hai aur `updated_at` bharta hai."
+  },
+  {
+   "q": "Delete ke baad redirect kyun?",
+   "a": "Taaki refresh par delete dobara na chale aur user list par flash message dekhe."
+  }
+ ],
+ "summary": [
+  "Edit form: `old('field', $model->field)` aur `@method('PUT')`.",
+  "Update mein `Rule::unique()->ignore()`.",
+  "Delete: form + `@method('DELETE')` + confirmation.",
+  "Update/delete ke baad redirect + flash message.",
+  "Store aur update ke rules ko baad mein Form Request mein ek jagah rakhenge."
+ ]
+}

@@ -1,0 +1,197 @@
+{
+ "id": "m10-l03",
+ "title": "Messages, Attributes aur prepareForValidation",
+ "minutes": 35,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Custom error messages (`messages()`) likhna",
+  "Field ke naam badalna (`attributes()`)",
+  "`prepareForValidation()` se input saaf karna",
+  "`after()` hook se extra checks lagana",
+  "Language file (`lang/`) ka idea samajhna"
+ ],
+ "prerequisites": [
+  "Form Requests (m10-l02)"
+ ],
+ "sections": [
+  {
+   "heading": "Custom messages",
+   "body": "Default messages English mein aur generic hote hain. Apne messages `messages()` mein `field.rule` key se do.",
+   "code": [
+    {
+     "file": "app/Http/Requests/StoreProductRequest.php",
+     "lang": "php",
+     "code": "public function messages(): array\n{\n    return [\n        'name.required' => 'Product ka naam likhna zaroori hai.',\n        'sku.unique'    => 'Yeh SKU pehle se kisi aur product ka hai.',\n        'price.min'     => 'Price 0 se kam nahi ho sakta.',\n    ];\n}\n\npublic function attributes(): array\n{\n    return [\n        'category_id' => 'category',\n        'sku'         => 'SKU',\n    ];\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`'name.required'` – `name` field ka `required` rule fail hone par yeh message.",
+    "`attributes()` – message mein `:attribute` ki jagah dikhne wala naam. `category_id` ki jagah 'category' dikhega.",
+    "Placeholders: `:attribute`, `:max`, `:min`, `:other`."
+   ]
+  },
+  {
+   "heading": "Real-world example: prepareForValidation",
+   "body": "User kabhi spaces ke saath ya galat case mein data bhejta hai. Validation se pehle input saaf kar do:",
+   "code": [
+    {
+     "file": "app/Http/Requests/StoreProductRequest.php",
+     "lang": "php",
+     "code": "use Illuminate\\Support\\Str;\n\nprotected function prepareForValidation(): void\n{\n    $this->merge([\n        'sku'       => strtoupper(trim((string) $this->sku)),\n        'slug'      => Str::slug((string) $this->name),\n        'is_active' => $this->boolean('is_active'),\n    ]);\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`prepareForValidation()` rules chalne se pehle chalta hai.",
+    "`merge([...])` request mein keys badalta/jodta hai.",
+    "`$this->boolean('is_active')` – unchecked checkbox ko `false` bana deta hai, to `boolean` rule hamesha pass hoga.",
+    "Is hi tarah `passedValidation()` validation pass hone ke baad data badalne ke liye hai."
+   ]
+  },
+  {
+   "heading": "after(): extra business checks",
+   "body": "Kabhi rule string se express nahi hota (jaise 'stock se zyada quantity nahi'). Tab `after()` mein closure do:",
+   "code": [
+    {
+     "file": "app/Http/Requests/OrderItemRequest.php",
+     "lang": "php",
+     "code": "use App\\Models\\Product;\nuse Illuminate\\Validation\\Validator;\n\npublic function after(): array\n{\n    return [\n        function (Validator $validator) {\n            $product = Product::find($this->product_id);\n\n            if ($product && $this->quantity > $product->stock) {\n                $validator->errors()->add('quantity', 'Itna stock available nahi hai.');\n            }\n        },\n    ];\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`after()` normal rules ke baad chalta hai.",
+    "`$validator->errors()->add('field', 'message')` – custom error jodta hai."
+   ]
+  },
+  {
+   "heading": "Language files",
+   "body": "Saare default messages `lang/en/validation.php` mein hote hain. Laravel 11+ ke naye project mein `lang` folder shuru mein nahi hota. Publish karne ke liye:",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan lang:publish"
+    }
+   ],
+   "explain": [
+    "Publish ke baad `lang/en/validation.php` badal sakte ho, ya `lang/hi/validation.php` jaisi nayi language file banakar Hindi messages de sakte ho.",
+    "Kai languages ka poora topic localization docs mein hai, abhi sirf yeh jaan lo ki messages yahin se aate hain."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Messages aur hooks: Laravel 11, 12 aur 13",
+  "intro": "`messages()`, `attributes()`, `prepareForValidation()`, `after()` teeno versions mein same hain.",
+  "items": {
+   "11": "`lang/` folder default mein nahi hota; `php artisan lang:publish` se aata hai.",
+   "12": "Same as 11.",
+   "13": "Same as 11. Apne project mein `lang/` folder check karo."
+  }
+ },
+ "errors": [
+  {
+   "error": "Custom message dikh nahi raha",
+   "cause": "Key galat hai (`name` ki jagah `name.required` chahiye) ya rule alag fail hua.",
+   "fix": "Key `field.rule` format mein rakho aur dekho kaunsa rule fail hua."
+  },
+  {
+   "error": "Checkbox ka `boolean` rule fail ho raha hai ya value hamesha string aa rahi hai",
+   "cause": "Unchecked checkbox request mein aata hi nahi, ya `on` jaisi value aati hai.",
+   "fix": "`prepareForValidation()` mein `'is_active' => $this->boolean('is_active')`."
+  },
+  {
+   "error": "lang/en/validation.php nahi mil raha",
+   "cause": "Naye project mein `lang` folder default nahi hota.",
+   "fix": "`php artisan lang:publish` chalao."
+  }
+ ],
+ "debug": {
+  "body": "Validation se pehle aur baad ka data dekhne ke liye `prepareForValidation` mein `logger($this->all())`.",
+  "code": [
+   {
+    "file": "Form Request mein",
+    "lang": "php",
+    "code": "protected function prepareForValidation(): void\n{\n    logger('before', $this->all());\n}\n"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Form ko user-friendly banao:",
+  "tasks": [
+   "`messages()` mein 3 custom messages likho (Hinglish mein)",
+   "`attributes()` se `category_id` ko 'category' dikhao",
+   "`prepareForValidation()` mein sku uppercase aur `is_active` boolean banao",
+   "`after()` mein stock ka extra check lagao"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Custom message ki key kaisi hoti hai?",
+   "options": [
+    "rule",
+    "field.rule",
+    "field",
+    "message"
+   ],
+   "answer": 1,
+   "why": "`'name.required'` jaisi `field.rule` key."
+  },
+  {
+   "q": "`prepareForValidation()` kab chalta hai?",
+   "options": [
+    "Validation ke baad",
+    "Validation se pehle",
+    "Controller ke baad",
+    "Kabhi nahi"
+   ],
+   "answer": 1,
+   "why": "Rules chalne se pehle input saaf karne ke liye."
+  },
+  {
+   "q": "`attributes()` kya karta hai?",
+   "options": [
+    "Rules badalta hai",
+    "Message mein field ka display naam badalta hai",
+    "Redirect badalta hai",
+    "Database badalta hai"
+   ],
+   "answer": 1,
+   "why": "`:attribute` ki jagah dikhne wala naam deta hai."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Custom validation messages kaise dete hain?",
+   "a": "`messages()` method mein `'field.rule' => 'message'` array, ya `lang/` files mein."
+  },
+  {
+   "q": "`prepareForValidation()` ka use?",
+   "a": "Validation se pehle input ko saaf karna (trim, uppercase, boolean cast, slug banana)."
+  },
+  {
+   "q": "`passedValidation()` kya hai?",
+   "a": "Validation pass hone ke baad data badalne ka hook."
+  },
+  {
+   "q": "`after()` hook kab use karte hain?",
+   "a": "Jab validation rule string se express nahi hota aur extra business check chahiye."
+  },
+  {
+   "q": "Validation messages kaunsi file mein hote hain?",
+   "a": "`lang/en/validation.php` (naye project mein `php artisan lang:publish` se aati hai)."
+  }
+ ],
+ "summary": [
+  "`messages()` aur `attributes()` friendly errors dete hain.",
+  "`prepareForValidation()` input saaf karta hai.",
+  "`after()` extra business checks ke liye.",
+  "`lang:publish` se `lang/` files aati hain.",
+  "Hinglish ya Hindi messages se app user-friendly banta hai."
+ ]
+}

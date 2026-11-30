@@ -1,0 +1,210 @@
+{
+ "id": "m10-l05",
+ "title": "Custom Validation Rules: Rule Classes aur Closures",
+ "minutes": 40,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Closure rule likhna",
+  "`make:rule` se reusable Rule class banana",
+  "Implicit rules ka idea samajhna",
+  "Apne country-specific rules (jaise GSTIN) banana"
+ ],
+ "prerequisites": [
+  "Conditional, Array, Password aur File Rules (m10-l04)",
+  "Interfaces (m01-l04)"
+ ],
+ "sections": [
+  {
+   "heading": "Kab custom rule chahiye?",
+   "body": "Built-in rules kaafi hote hain. Par kuch business rules khaas hote hain: GST number ka format, coupon ka code, ya username jo 'admin' nahi ho sakta. Tab apna rule banate hain, jo ek jagah rehta hai aur har jagah reuse hota hai."
+  },
+  {
+   "heading": "Closure rule (ek baar ke liye)",
+   "body": "Agar rule sirf ek jagah chahiye, to closure kaafi hai:",
+   "code": [
+    {
+     "file": "rules()",
+     "lang": "php",
+     "code": "use Closure;\n\nreturn [\n    'username' => [\n        'required', 'string',\n        function (string $attribute, mixed $value, Closure $fail) {\n            if (strtolower($value) === 'admin') {\n                $fail(\"Yeh {$attribute} allowed nahi hai.\");\n            }\n        },\n    ],\n];\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "Closure ko `$attribute` (field ka naam), `$value` aur `$fail` milta hai.",
+    "Fail karne ke liye `$fail('message')` call karo."
+   ]
+  },
+  {
+   "heading": "Real-world example: GSTIN rule class",
+   "body": "Indian GST number 15 characters ka hota hai. Is rule ko alag class mein rakhte hain taaki har form mein use ho sake.",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan make:rule GstNumber"
+    },
+    {
+     "file": "app/Rules/GstNumber.php",
+     "lang": "php",
+     "code": "<?php\n\nnamespace App\\Rules;\n\nuse Closure;\nuse Illuminate\\Contracts\\Validation\\ValidationRule;\n\nclass GstNumber implements ValidationRule\n{\n    public function validate(string $attribute, mixed $value, Closure $fail): void\n    {\n        $pattern = '/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/';\n\n        if (! preg_match($pattern, strtoupper((string) $value))) {\n            $fail('Yeh :attribute sahi GST number nahi lag raha.');\n        }\n    }\n}\n",
+     "editable": true
+    },
+    {
+     "file": "use karna",
+     "lang": "php",
+     "code": "use App\\Rules\\GstNumber;\n\n'gst_number' => ['required', new GstNumber],\n"
+    }
+   ],
+   "explain": [
+    "`ValidationRule` interface ka `validate()` method likhna zaroori hai.",
+    "`:attribute` message mein field ka naam ban jaata hai.",
+    "Pattern: 2 digit state code, 5 letters, 4 digits, 1 letter, 1 entity code, `Z`, 1 checksum character (sirf format check hota hai, asli GSTIN verification nahi)."
+   ]
+  },
+  {
+   "heading": "Implicit rules",
+   "body": "Normal custom rule tab chalta hai jab field khali na ho. Agar tumhara rule khali field par bhi chalna chahiye, to rule ko implicit banate ho:",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan make:rule RequiredIfAdmin --implicit"
+    }
+   ],
+   "explain": [
+    "`--implicit` wala rule khali field par bhi chalta hai (jaise built-in `required`).",
+    "Zyada tar custom rules ko implicit banane ki zarurat nahi padti."
+   ]
+  },
+  {
+   "heading": "Manual validator",
+   "body": "Controller ke bahar (jaise job ya service mein) `Validator::make()` use hota hai:",
+   "code": [
+    {
+     "file": "kahin bhi",
+     "lang": "php",
+     "code": "use Illuminate\\Support\\Facades\\Validator;\n\n$validator = Validator::make($data, [\n    'email' => ['required', 'email'],\n]);\n\nif ($validator->fails()) {\n    return redirect('/signup')\n        ->withErrors($validator)\n        ->withInput();\n}\n\n$validated = $validator->validated();\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`fails()` / `passes()` – result check.",
+    "`withErrors($validator)->withInput()` – errors aur old input ke saath redirect.",
+    "`$validator->stopOnFirstFailure()->fails()` – pehli failure par ruk jaata hai."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Custom rules: Laravel 11, 12 aur 13",
+  "intro": "`ValidationRule` interface wale rules aur closure rules teeno versions mein same hain.",
+  "items": {
+   "11": "`make:rule` ek `ValidationRule` class banata hai (`validate()` method).",
+   "12": "Same as 11.",
+   "13": "Same as 11. 13 docs mein bhi Rule objects, closures aur implicit rules ka section hai."
+  }
+ },
+ "errors": [
+  {
+   "error": "Custom rule khali field par chal hi nahi raha",
+   "cause": "Normal rule khali field par skip hote hain.",
+   "fix": "`php artisan make:rule Name --implicit` ya `required` ke saath use karo."
+  },
+  {
+   "error": "Class \"App\\Rules\\GstNumber\" not found",
+   "cause": "Rule class bani nahi ya `use` missing hai.",
+   "fix": "`make:rule GstNumber` chalao aur `use App\\Rules\\GstNumber;` likho."
+  },
+  {
+   "error": "Message mein :attribute likha hua hi dikh raha hai",
+   "cause": "`$fail('...')` ke message mein `:attribute` ke saath string sahi tarah nahi di.",
+   "fix": "Message ko normal string do, `:attribute` Laravel khud badal deta hai."
+  }
+ ],
+ "debug": {
+  "body": "Rule ko Tinker mein seedha test karo.",
+  "code": [
+   {
+    "file": "Tinker",
+    "lang": "php",
+    "code": "$v = Validator::make(['g' => '27AAPFU0939F1ZV'], ['g' => [new App\\Rules\\GstNumber]]);\n$v->fails();\n$v->errors()->all();\n"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Apne rules banao:",
+  "tasks": [
+   "`username` ke liye closure rule banao jo 'admin' reject kare",
+   "`make:rule GstNumber` banao aur form mein lagao",
+   "Ek aur rule banao: `PanNumber` (pattern `^[A-Z]{5}[0-9]{4}[A-Z]$`)",
+   "`Validator::make()` se ek service mein manual validation karo"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Reusable custom rule kaise banate hain?",
+   "options": [
+    "Closure se sirf",
+    "`make:rule` se `ValidationRule` class",
+    "Controller mein function",
+    "Migration"
+   ],
+   "answer": 1,
+   "why": "`php artisan make:rule Name` ek reusable rule class banata hai."
+  },
+  {
+   "q": "Rule fail karne ke liye kya call karte hain?",
+   "options": [
+    "return false",
+    "$fail('message')",
+    "throw Exception",
+    "abort(422)"
+   ],
+   "answer": 1,
+   "why": "`validate()` mein `$fail('...')` call karte hain."
+  },
+  {
+   "q": "Implicit rule ki khasiyat?",
+   "options": [
+    "Sirf numbers ke liye",
+    "Khali field par bhi chalta hai",
+    "Slow hota hai",
+    "Sirf files ke liye"
+   ],
+   "answer": 1,
+   "why": "Implicit rule khali field par bhi chalta hai."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Custom validation rule kaise banate hain?",
+   "a": "`php artisan make:rule`, `ValidationRule` interface ka `validate()` method, ya closure rule."
+  },
+  {
+   "q": "Rule class aur closure mein kab kya?",
+   "a": "Ek baar ka kaam closure se, reusable rule ke liye rule class."
+  },
+  {
+   "q": "Implicit rule kya hai?",
+   "a": "Aisa rule jo field khali ho tab bhi chalta hai."
+  },
+  {
+   "q": "Manual validator kab use karte hain?",
+   "a": "Jab controller/Form Request ke bahar data validate karna ho, jaise service, job ya import."
+  },
+  {
+   "q": "GSTIN rule se asli verification hota hai?",
+   "a": "Nahi, sirf format check hota hai. Asli verification ke liye GST portal ya API chahiye."
+  }
+ ],
+ "summary": [
+  "Closure rule: ek jagah ke liye.",
+  "Rule class: `make:rule`, `ValidationRule::validate()`.",
+  "`$fail('message')` se fail karte hain.",
+  "`--implicit` khali field par bhi chalta hai.",
+  "`Validator::make()` controller ke bahar validation ke liye."
+ ]
+}

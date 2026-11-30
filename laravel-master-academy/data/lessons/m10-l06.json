@@ -1,0 +1,198 @@
+{
+ "id": "m10-l06",
+ "title": "JSON/AJAX Validation, Error Bags aur Form UX",
+ "minutes": 35,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "AJAX/JSON request par validation errors (422) samajhna",
+  "Named error bags aur `validateWithBag` jaanna",
+  "Accessible error messages (`aria`) likhna",
+  "Poore form ka UX checklist banana"
+ ],
+ "prerequisites": [
+  "Custom Validation Rules (m10-l05)"
+ ],
+ "sections": [
+  {
+   "heading": "JSON aur AJAX par validation",
+   "body": "Agar request XHR/AJAX ho ya `Accept: application/json` bheje, to Laravel redirect nahi karta. Uski jagah **422** status ke saath JSON deta hai:",
+   "code": [
+    {
+     "file": "response (422)",
+     "lang": "json",
+     "code": "{\n  \"message\": \"The name field is required.\",\n  \"errors\": {\n    \"name\": [\"The name field is required.\"],\n    \"price\": [\"The price field must be at least 0.\"]\n  }\n}"
+    },
+    {
+     "file": "JavaScript (fetch)",
+     "lang": "js",
+     "code": "const res = await fetch('/products', {\n  method: 'POST',\n  headers: {\n    'Content-Type': 'application/json',\n    'Accept': 'application/json',\n    'X-CSRF-TOKEN': document.querySelector('meta[name=\"csrf-token\"]').content,\n  },\n  body: JSON.stringify({ name: '', price: -1 }),\n});\n\nif (res.status === 422) {\n  const { errors } = await res.json();\n  console.log(errors.name[0]);   // \"The name field is required.\"\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`Accept: application/json` header zaroori hai, tabhi JSON milta hai.",
+    "`errors` object mein har field ke messages ki array hoti hai.",
+    "Web forms ke liye CSRF token header mein bhejna padta hai (layout mein `<meta name=\"csrf-token\" content=\"{{ csrf_token() }}\">`)."
+   ]
+  },
+  {
+   "heading": "Real-world example: Ek page par do forms (named error bags)",
+   "body": "Ek hi page par login aur signup dono forms ho to errors mil jaate hain. Alag **error bag** do:",
+   "code": [
+    {
+     "file": "controller",
+     "lang": "php",
+     "code": "$request->validateWithBag('signup', [\n    'email' => ['required', 'email', 'unique:users,email'],\n]);\n",
+     "editable": true
+    },
+    {
+     "file": "Blade",
+     "lang": "html",
+     "code": "@error('email', 'signup')\n    <small>{{ $message }}</small>\n@enderror\n\n{{-- ya --}}\n{{ $errors->signup->first('email') }}\n"
+    }
+   ],
+   "explain": [
+    "`validateWithBag('signup', [...])` – errors `signup` naam ke bag mein jaate hain.",
+    "Form Request mein bhi error bag set kar sakte ho (Laravel 13 mein `#[ErrorBag('signup')]`)."
+   ]
+  },
+  {
+   "heading": "Accessible errors (UX)",
+   "body": "Sirf laal text kaafi nahi. Screen reader users ko bhi error pata chalna chahiye:",
+   "code": [
+    {
+     "file": "Blade",
+     "lang": "html",
+     "code": "<label for=\"email\">Email</label>\n<input id=\"email\" name=\"email\" type=\"email\"\n       value=\"{{ old('email') }}\"\n       @class(['is-invalid' => $errors->has('email')])\n       aria-invalid=\"{{ $errors->has('email') ? 'true' : 'false' }}\"\n       @if ($errors->has('email')) aria-describedby=\"email-error\" @endif>\n\n@error('email')\n    <small id=\"email-error\" role=\"alert\">{{ $message }}</small>\n@enderror\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`aria-invalid` batata hai ki field mein galti hai.",
+    "`aria-describedby` field ko error message se jodta hai.",
+    "`role=\"alert\"` error aate hi screen reader announce karta hai."
+   ]
+  },
+  {
+   "heading": "Form UX checklist",
+   "body": "Har form ke liye:\n\n- Server validation hamesha, client-side attributes (`required`, `type=\"email\"`) sirf madad ke liye.\n- Har field ke paas apna error, aur poore form ke upar error summary.\n- `old()` se purani values wapas.\n- Errors ke messages saaf aur madadgaar (kya galat hai aur kya karna hai).\n- Submit ke baad redirect (Post/Redirect/Get).\n- Double submit rokne ke liye button disable (JavaScript) aur server par unique/idempotent checks.\n- Sensitive data (password) kabhi `old()` mein wapas mat bharo.",
+   "callout": {
+    "kind": "tip",
+    "text": "Laravel `old()` password field mein by default value nahi bharta kyunki tum use view mein khud nahi bharte. Password input mein kabhi `value=\"{{ old('password') }}\"` mat likho."
+   }
+  }
+ ],
+ "versionDiff": {
+  "heading": "JSON validation aur error bags: Laravel 11, 12 aur 13",
+  "intro": "422 JSON response, `validateWithBag` aur error bags teeno versions mein same hain.",
+  "items": {
+   "11": "XHR/JSON par 422 JSON errors; `validateWithBag()` available hai.",
+   "12": "Same as 11.",
+   "13": "Same as 11. Form Requests mein error bag `#[ErrorBag('name')]` attribute se bhi set hota hai."
+  }
+ },
+ "errors": [
+  {
+   "error": "AJAX par validation ke baad HTML/redirect aa raha hai, JSON nahi",
+   "cause": "Request mein `Accept: application/json` header nahi.",
+   "fix": "Header `Accept: application/json` bhejo (fetch/axios mein)."
+  },
+  {
+   "error": "419 on AJAX POST",
+   "cause": "CSRF token header (`X-CSRF-TOKEN`) nahi bheja.",
+   "fix": "Layout mein meta tag lagao aur fetch header mein token bhejo."
+  },
+  {
+   "error": "Dono forms ke errors mil rahe hain",
+   "cause": "Alag error bag nahi diya.",
+   "fix": "`validateWithBag('name', ...)` aur `@error('field', 'name')` use karo."
+  }
+ ],
+ "debug": {
+  "body": "JSON response ko browser DevTools ke Network tab mein dekho, ya curl se `Accept` header ke saath test karo.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "curl -X POST http://localhost:8000/products \\\n  -H \"Accept: application/json\" -d \"name=\""
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "AJAX aur UX par practice:",
+  "tasks": [
+   "Layout mein CSRF meta tag lagao",
+   "`fetch` se `/products` par galat data POST karo aur 422 errors console mein dekho",
+   "Ek page par login/signup forms banao aur `validateWithBag` use karo",
+   "Ek form mein `aria-invalid` aur `aria-describedby` lagao"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "AJAX par validation fail hone par status code kya hota hai?",
+   "options": [
+    "200",
+    "302",
+    "422",
+    "500"
+   ],
+   "answer": 2,
+   "why": "JSON response ke saath 422 Unprocessable Content."
+  },
+  {
+   "q": "JSON validation response paane ke liye kya bhejna padta hai?",
+   "options": [
+    "Accept: application/json header",
+    "Sirf POST",
+    "Sirf cookie",
+    "Kuch nahi"
+   ],
+   "answer": 0,
+   "why": "`Accept: application/json` se Laravel redirect ki jagah JSON deta hai."
+  },
+  {
+   "q": "Error bag ka fayda?",
+   "options": [
+    "Tez validation",
+    "Ek page par do forms ke errors alag rakhna",
+    "Database",
+    "Cache"
+   ],
+   "answer": 1,
+   "why": "Named error bag alag forms ke errors alag rakhta hai."
+  }
+ ],
+ "interview": [
+  {
+   "q": "AJAX request par Laravel validation errors kaise deta hai?",
+   "a": "422 status ke saath JSON: `message` aur `errors` (har field ke messages ki array)."
+  },
+  {
+   "q": "Error bag kya hota hai?",
+   "a": "Errors ka named group. Ek page par kai forms ho to `validateWithBag('name')` se alag rakhte hain."
+  },
+  {
+   "q": "Form accessibility ke liye kya karte hain?",
+   "a": "`aria-invalid`, `aria-describedby`, `role=\"alert\"` aur har field ke saath label."
+  },
+  {
+   "q": "Client-side validation kaafi kyun nahi?",
+   "a": "Use bypass kiya ja sakta hai, isliye server-side validation zaroori hai."
+  },
+  {
+   "q": "Password field ko `old()` se kyun nahi bharte?",
+   "a": "Security: sensitive data session/HTML mein wapas nahi aana chahiye."
+  }
+ ],
+ "summary": [
+  "XHR/JSON par 422 aur `errors` JSON.",
+  "`Accept: application/json` aur CSRF header bhejo.",
+  "Named error bags: `validateWithBag` aur `@error('f', 'bag')`.",
+  "`aria-invalid`, `aria-describedby`, `role=\"alert\"` se accessible errors.",
+  "Password ko kabhi `old()` se wapas mat bharo."
+ ]
+}

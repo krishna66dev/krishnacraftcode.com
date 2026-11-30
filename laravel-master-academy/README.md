@@ -55,5 +55,9 @@ Open http://localhost:8000. An internet connection is needed for the CDN librari
 - [x] Module 06: Database and Migrations (6 lessons, with practice set)
 - [x] Module 07: Eloquent ORM (6 lessons, with practice set)
 - [x] Module 08: Eloquent Relationships (6 lessons, with practice set)
-- [ ] Batch 2 remaining: Module 09, then Batches 3 to 6
+- [x] Module 09: CRUD Operations (5 lessons, with practice set)
+- [x] Batch 2 complete (Modules 05 to 09, 47 lessons in total so far)
+- [x] Module 10: Forms and Validation (6 lessons, with practice set)
+- [x] Module 11: Authentication (6 lessons, with practice set)
+- [ ] Batch 3 remaining: Modules 12 to 14, then Batches 4 to 6
 - After adding lessons: add them to `data/modules.json`, then run `python tools/build_search_index.py`.

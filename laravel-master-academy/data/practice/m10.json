@@ -1,0 +1,136 @@
+{
+ "mcq": [
+  {
+   "q": "`$request->validate()` fail hone par kya hota hai?",
+   "options": [
+    "500 error",
+    "User pichhle page par errors ke saath wapas jaata hai",
+    "Data save hota hai",
+    "Kuch nahi"
+   ],
+   "answer": 1,
+   "why": "Redirect back, errors aur old input flash hote hain."
+  },
+  {
+   "q": "Form Request kab chalta hai?",
+   "options": [
+    "Controller ke baad",
+    "Controller se pehle (type-hint ki wajah se)",
+    "Sirf manually",
+    "Migration ke saath"
+   ],
+   "answer": 1,
+   "why": "Type-hinted Form Request controller se pehle validate hota hai."
+  },
+  {
+   "q": "Custom message ki key kaisi hoti hai?",
+   "options": [
+    "rule",
+    "field.rule",
+    "field",
+    "message"
+   ],
+   "answer": 1,
+   "why": "`'name.required'` jaisi."
+  },
+  {
+   "q": "`required_if:status,published` ka matlab?",
+   "options": [
+    "Hamesha required",
+    "status published ho to required",
+    "Kabhi nahi",
+    "Optional"
+   ],
+   "answer": 1,
+   "why": "Condition par required."
+  },
+  {
+   "q": "Reusable custom rule kaise banate hain?",
+   "options": [
+    "Sirf closure",
+    "`make:rule` se `ValidationRule` class",
+    "Controller function",
+    "Migration"
+   ],
+   "answer": 1,
+   "why": "`php artisan make:rule`."
+  },
+  {
+   "q": "AJAX par validation fail ka status code?",
+   "options": [
+    "200",
+    "302",
+    "422",
+    "500"
+   ],
+   "answer": 2,
+   "why": "JSON response ke saath 422."
+  }
+ ],
+ "assignments": [
+  {
+   "title": "Order form validation",
+   "level": "Intermediate",
+   "brief": "Items wale order form ka Form Request banao.",
+   "tasks": [
+    "`make:request StoreOrderRequest` banao",
+    "`items` (array, min:1), `items.*.id` (exists, distinct), `items.*.qty` (integer, min:1) ke rules likho",
+    "Hinglish `messages()` aur `attributes()` likho",
+    "Controller mein request type-hint karke `validated()` use karo"
+   ],
+   "explain": "Array rules `items.*.field` dot syntax se likhte hain, errors ki keys `items.0.qty` jaisi hoti hain.",
+   "solution": [
+    {
+     "file": "app/Http/Requests/StoreOrderRequest.php",
+     "lang": "php",
+     "code": "public function rules(): array\n{\n    return [\n        'items' => ['required', 'array', 'min:1'],\n        'items.*.id' => ['required', 'distinct', 'exists:products,id'],\n        'items.*.qty' => ['required', 'integer', 'min:1', 'max:10'],\n    ];\n}\n\npublic function messages(): array\n{\n    return [\n        'items.required' => 'Kam se kam ek product chuno.',\n        'items.*.qty.min' => 'Quantity kam se kam 1 honi chahiye.',\n    ];\n}\n"
+    }
+   ]
+  },
+  {
+   "title": "GST aur PAN rules",
+   "level": "Intermediate",
+   "brief": "Do reusable custom rule classes banao.",
+   "tasks": [
+    "`make:rule GstNumber` banao (15 char pattern)",
+    "`make:rule PanNumber` banao (`^[A-Z]{5}[0-9]{4}[A-Z]$`)",
+    "Dono ko ek Form Request mein lagao",
+    "Tinker mein `Validator::make()` se rules test karo"
+   ],
+   "explain": "Rule class mein `validate()` mein `$fail('message')` call karte hain.",
+   "solution": [
+    {
+     "file": "app/Rules/PanNumber.php",
+     "lang": "php",
+     "code": "public function validate(string $attribute, mixed $value, Closure $fail): void\n{\n    if (! preg_match('/^[A-Z]{5}[0-9]{4}[A-Z]$/', strtoupper((string) $value))) {\n        $fail('Yeh :attribute sahi PAN number nahi lag raha.');\n    }\n}\n"
+    }
+   ]
+  }
+ ],
+ "interview": [
+  {
+   "q": "What is a Form Request?",
+   "a": "Ek class jo validation aur authorization logic rakhti hai, aur type-hint karne par controller se pehle chalti hai."
+  },
+  {
+   "q": "How do you customize validation messages?",
+   "a": "`messages()` mein `'field.rule' => 'message'`, `attributes()` se field ke naam, ya `lang/` files."
+  },
+  {
+   "q": "How do you validate arrays?",
+   "a": "`items` par `array` rule aur `items.*.field` dot syntax."
+  },
+  {
+   "q": "What is prepareForValidation?",
+   "a": "Hook jo rules se pehle input ko saaf karta hai (merge, trim, cast)."
+  },
+  {
+   "q": "How does Laravel respond to failed AJAX validation?",
+   "a": "422 status ke saath JSON jisme `message` aur `errors` hote hain."
+  },
+  {
+   "q": "How do you create a custom validation rule?",
+   "a": "`make:rule` se `ValidationRule` class (`validate()`), ya closure rule."
+  }
+ ]
+}

@@ -1,0 +1,217 @@
+{
+ "id": "m09-l01",
+ "title": "CRUD App ki Planning: Schema, Model aur Resource Routes",
+ "minutes": 35,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "CRUD kya hai aur kaunse 7 routes chahiye samajhna",
+  "Products CRUD ka schema aur model banana",
+  "Factory aur seeder se test data bharna",
+  "`Route::resource` aur `make:controller --resource --model` use karna"
+ ],
+ "prerequisites": [
+  "Eloquent ORM (Module 07)",
+  "Eloquent Relationships (Module 08)",
+  "Controllers aur Route Model Binding (Module 04)"
+ ],
+ "sections": [
+  {
+   "heading": "CRUD kya hai?",
+   "body": "CRUD matlab **C**reate, **R**ead, **U**pdate, **D**elete. Lagbhag har web app (products, students, invoices) isi par bani hoti hai. Is module mein hum ek poora **Products manager** banayenge: list, search, naya product, edit, delete. Har lesson mein ek hissa jodenge, aur ant mein ek chalta hua app hoga.",
+   "callout": {
+    "kind": "tip",
+    "text": "Is module mein pichhle saare modules jud jaate hain: routes, controller, Blade, migrations, Eloquent aur relationships."
+   }
+  },
+  {
+   "heading": "Plan: kya banana hai",
+   "body": "Products manager mein yeh pages honge:\n\n- **Index** – products ki list, search aur pagination\n- **Show** – ek product ki detail\n- **Create / Store** – naya product (form + validation)\n- **Edit / Update** – product badalna\n- **Destroy** – product delete karna\n\nHar product ek Category se judega (Module 08 ka relationship)."
+  },
+  {
+   "heading": "Schema aur model",
+   "body": "Migration mein products table. Category pehle se hai (Module 06/08).",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan make:model Category -mf\nphp artisan make:model Product -mf"
+    },
+    {
+     "file": "migration: create_products_table",
+     "lang": "php",
+     "code": "Schema::create('products', function (Blueprint $table) {\n    $table->id();\n    $table->foreignId('category_id')->constrained()->cascadeOnDelete();\n    $table->string('name', 150);\n    $table->string('sku', 50)->unique();\n    $table->text('description')->nullable();\n    $table->decimal('price', 8, 2);\n    $table->unsignedInteger('stock')->default(0);\n    $table->boolean('is_active')->default(true);\n    $table->timestamps();\n});\n",
+     "editable": true
+    },
+    {
+     "file": "app/Models/Product.php",
+     "lang": "php",
+     "code": "<?php\n\nnamespace App\\Models;\n\nuse Illuminate\\Database\\Eloquent\\Factories\\HasFactory;\nuse Illuminate\\Database\\Eloquent\\Model;\nuse Illuminate\\Database\\Eloquent\\Relations\\BelongsTo;\n\nclass Product extends Model\n{\n    use HasFactory;\n\n    protected $fillable = [\n        'category_id', 'name', 'sku', 'description', 'price', 'stock', 'is_active',\n    ];\n\n    protected function casts(): array\n    {\n        return [\n            'is_active' => 'boolean',\n            'price' => 'decimal:2',\n        ];\n    }\n\n    public function category(): BelongsTo\n    {\n        return $this->belongsTo(Category::class);\n    }\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`foreignId('category_id')->constrained()` – category se jodta hai.",
+    "`sku` unique hai, isliye validation mein `unique` rule lagega.",
+    "`$fillable` mein sirf wahi columns jo form se aayenge."
+   ]
+  },
+  {
+   "heading": "Factory aur seeder",
+   "body": "Page bharne ke liye fake data:",
+   "code": [
+    {
+     "file": "database/factories/ProductFactory.php",
+     "lang": "php",
+     "code": "public function definition(): array\n{\n    return [\n        'category_id' => Category::factory(),\n        'name' => fake()->words(3, true),\n        'sku' => strtoupper(fake()->unique()->bothify('??-####')),\n        'description' => fake()->sentence(),\n        'price' => fake()->randomFloat(2, 99, 9999),\n        'stock' => fake()->numberBetween(0, 100),\n        'is_active' => fake()->boolean(80),\n    ];\n}\n"
+    },
+    {
+     "file": "database/seeders/DatabaseSeeder.php",
+     "lang": "php",
+     "code": "public function run(): void\n{\n    $categories = Category::factory(5)->create();\n\n    Product::factory(30)->recycle($categories)->create();\n}\n"
+    },
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan migrate:fresh --seed"
+    }
+   ],
+   "explain": [
+    "`Category::factory()` – har product ke liye nayi category banti, par `recycle($categories)` ke saath wahi 5 categories dobara use hoti hain.",
+    "CategoryFactory mein `'name' => fake()->unique()->word()` jaisi value rakho."
+   ]
+  },
+  {
+   "heading": "Resource routes aur controller",
+   "body": "Ek line mein saare 7 routes, aur ek command mein type-hinted controller:",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan make:controller ProductController --resource --model=Product\nphp artisan route:list --name=products"
+    },
+    {
+     "file": "routes/web.php",
+     "lang": "php",
+     "code": "use App\\Http\\Controllers\\ProductController;\n\nRoute::get('/', fn () => redirect()->route('products.index'));\nRoute::resource('products', ProductController::class);\n"
+    }
+   ],
+   "explain": [
+    "`--resource --model=Product` – `show(Product $product)` jaise methods type-hint ke saath banta hai (route model binding).",
+    "`route:list` mein 7 routes dikhenge: `products.index`, `create`, `store`, `show`, `edit`, `update`, `destroy`."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "CRUD setup: Laravel 11, 12 aur 13",
+  "intro": "Is lesson ka sab kuch teeno versions mein same chalta hai.",
+  "items": {
+   "11": "`make:controller --resource --model`, `Route::resource`, factories aur `recycle()` available hain.",
+   "12": "Same as 11.",
+   "13": "Same as 11. PHP 8.3+ chahiye. Controller par middleware attributes optional hain (13 docs)."
+  }
+ },
+ "errors": [
+  {
+   "error": "Class \"App\\Models\\Category\" not found (factory ya model mein)",
+   "cause": "Category model bana nahi ya `use` missing hai.",
+   "fix": "`php artisan make:model Category -mf` aur factory/model mein `use` check karo."
+  },
+  {
+   "error": "SQLSTATE[23000]: UNIQUE constraint failed: products.sku",
+   "cause": "Factory se duplicate sku ban gaya.",
+   "fix": "`fake()->unique()` use karo aur seed dobara chalao (`migrate:fresh --seed`)."
+  },
+  {
+   "error": "Route [products.index] not defined",
+   "cause": "`Route::resource` routes/web.php mein nahi likha ya `route:cache` purana hai.",
+   "fix": "Resource route jodo aur `php artisan route:clear` chalao."
+  }
+ ],
+ "debug": {
+  "body": "Setup sahi hai ya nahi: routes, tables aur data check karo.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan route:list --name=products\nphp artisan db:table products\nphp artisan tinker\n>>> App\\Models\\Product::count()"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Setup karo:",
+  "tasks": [
+   "Categories aur Products ki migrations banao aur `migrate` chalao",
+   "Product model mein `$fillable`, casts aur `category()` likho",
+   "Factory aur seeder se 30 products banao",
+   "`Route::resource('products', ProductController::class)` lagao aur `route:list` dekho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "CRUD ke 4 kaam kaunse hain?",
+   "options": [
+    "Create, Read, Update, Delete",
+    "Copy, Run, Upload, Download",
+    "Check, Review, Use, Deploy",
+    "Create, Redirect, Upload, Delete"
+   ],
+   "answer": 0,
+   "why": "CRUD = Create, Read, Update, Delete."
+  },
+  {
+   "q": "`Route::resource` kitne routes banata hai?",
+   "options": [
+    "3",
+    "5",
+    "7",
+    "9"
+   ],
+   "answer": 2,
+   "why": "index, create, store, show, edit, update, destroy."
+  },
+  {
+   "q": "`make:controller --resource --model=Product` ka fayda?",
+   "options": [
+    "Sirf controller banata hai",
+    "Type-hinted `Product` wale methods banata hai",
+    "Migration banata hai",
+    "Seed chalata hai"
+   ],
+   "answer": 1,
+   "why": "Methods mein `Product $product` jaisi route model binding ke liye type-hints aate hain."
+  }
+ ],
+ "interview": [
+  {
+   "q": "CRUD kya hai?",
+   "a": "Create, Read, Update, Delete: data par chaar basic operations jin par zyada tar applications bani hoti hain."
+  },
+  {
+   "q": "Resource controller ke 7 methods kaunse hain?",
+   "a": "index, create, store, show, edit, update, destroy."
+  },
+  {
+   "q": "`recycle()` factory mein kya karta hai?",
+   "a": "Relationship ke liye naye models banane ki jagah pehle se bane hue models dobara use karta hai."
+  },
+  {
+   "q": "Resource route aur manual routes mein kya fayda?",
+   "a": "Ek line mein standard naming ke saath saare routes, jo `route('products.index')` jaise naamon se use hote hain."
+  },
+  {
+   "q": "CRUD app ki planning mein pehle kya karte hain?",
+   "a": "Schema (migration), model (fillable, casts, relations), test data (factory/seeder) aur routes/controller ka structure."
+  }
+ ],
+ "summary": [
+  "CRUD = Create, Read, Update, Delete.",
+  "Pehle schema, model, factory aur seeder.",
+  "`Route::resource` 7 routes ek line mein.",
+  "`make:controller --resource --model` type-hinted methods deta hai.",
+  "`route:list` se routes check karo."
+ ]
+}

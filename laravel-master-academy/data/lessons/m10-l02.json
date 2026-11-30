@@ -1,0 +1,220 @@
+{
+ "id": "m10-l02",
+ "title": "Form Requests: Validation ko controller se nikalna",
+ "minutes": 40,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "`make:request` se Form Request banana",
+  "`rules()`, `authorize()` aur `validated()` use karna",
+  "Store aur update ke liye ek hi request class banana",
+  "`safe()` se sirf kuch keys lena",
+  "Redirect, error bag aur stop-on-first-failure options jaanna (13 mein attributes)"
+ ],
+ "prerequisites": [
+  "Validation Basics (m10-l01)"
+ ],
+ "sections": [
+  {
+   "heading": "Form Request kya hai?",
+   "body": "Jab validation rules bahut ho jaayein, to controller bhari ho jaata hai. **Form Request** ek alag class hai jisme validation (aur authorization) logic rehta hai. Controller mein sirf type-hint likhna padta hai, aur validation controller ke chalne se **pehle** apne aap ho jaata hai.",
+   "callout": {
+    "kind": "tip",
+    "text": "Controller ka kaam: request lena aur kaam delegate karna. Validation rules ko Form Request mein rakho."
+   }
+  },
+  {
+   "heading": "Real-world example: StoreProductRequest",
+   "body": "Request banao aur rules `rules()` mein likho:",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan make:request StoreProductRequest"
+    },
+    {
+     "file": "app/Http/Requests/StoreProductRequest.php",
+     "lang": "php",
+     "code": "<?php\n\nnamespace App\\Http\\Requests;\n\nuse Illuminate\\Foundation\\Http\\FormRequest;\n\nclass StoreProductRequest extends FormRequest\n{\n    public function authorize(): bool\n    {\n        return true;\n    }\n\n    public function rules(): array\n    {\n        return [\n            'category_id' => ['required', 'exists:categories,id'],\n            'name'        => ['required', 'string', 'max:150'],\n            'sku'         => ['required', 'string', 'max:50', 'unique:products,sku'],\n            'description' => ['nullable', 'string'],\n            'price'       => ['required', 'numeric', 'min:0'],\n            'stock'       => ['required', 'integer', 'min:0'],\n            'is_active'   => ['boolean'],\n        ];\n    }\n}\n",
+     "editable": true
+    },
+    {
+     "file": "app/Http/Controllers/ProductController.php",
+     "lang": "php",
+     "code": "use App\\Http\\Requests\\StoreProductRequest;\n\npublic function store(StoreProductRequest $request)\n{\n    $product = Product::create($request->validated());\n\n    return redirect()->route('products.show', $product)\n        ->with('success', 'Product ban gaya.');\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`StoreProductRequest $request` type-hint karte hi Laravel validation chalata hai. Fail hone par controller chalta hi nahi.",
+    "`authorize()` batata hai ki user yeh request kar sakta hai ya nahi. Abhi `true` rakha hai; permissions Module 12 mein.",
+    "`$request->validated()` – sirf validated keys ka array.",
+    "`is_active` boolean ke liye form mein checkbox bhejna padega; unchecked ke liye `prepareForValidation()` lesson 03 mein."
+   ],
+   "callout": {
+    "kind": "warn",
+    "text": "`make:request` ke stub mein `authorize()` kabhi-kabhi `false` aata hai. Agar sab requests par 403 aa raha hai, to apni file mein `authorize()` check karo."
+   }
+  },
+  {
+   "heading": "Update ke liye same request",
+   "body": "Store aur update ke rules lagbhag same hain, bas `unique` mein current record ko ignore karna hai. Ek hi class dono ke liye banao aur route se model nikalo.",
+   "code": [
+    {
+     "file": "app/Http/Requests/ProductRequest.php",
+     "lang": "php",
+     "code": "use Illuminate\\Validation\\Rule;\n\npublic function rules(): array\n{\n    $product = $this->route('product');   // update mein model, store mein null\n\n    return [\n        'name' => ['required', 'string', 'max:150'],\n        'sku'  => ['required', 'string', 'max:50',\n                   Rule::unique('products', 'sku')->ignore($product?->id)],\n        'price' => ['required', 'numeric', 'min:0'],\n    ];\n}\n",
+     "editable": true
+    },
+    {
+     "file": "controller",
+     "lang": "php",
+     "code": "public function store(ProductRequest $request) { /* ... */ }\n\npublic function update(ProductRequest $request, Product $product)\n{\n    $product->update($request->validated());\n    // ...\n}\n"
+    }
+   ],
+   "explain": [
+    "`$this->route('product')` – route parameter (route model binding ka model).",
+    "`$product?->id` – store mein `$product` null hota hai, to `ignore(null)` kuch ignore nahi karta.",
+    "Laravel docs mein dono ke liye alag requests (`StoreXRequest`, `UpdateXRequest`) ya ek shared request dono chalte hain, jo tumhari team pasand kare."
+   ]
+  },
+  {
+   "heading": "safe(), redirect aur error bag options",
+   "body": "Form Request ke kuch useful options:",
+   "code": [
+    {
+     "file": "controller",
+     "lang": "php",
+     "code": "$request->validated();                       // sab validated data\n$request->validated('name');                 // ek key\n$request->safe()->only(['name', 'price']);   // sirf chune hue\n$request->safe()->except(['is_active']);     // in ke bina\n",
+     "editable": true
+    },
+    {
+     "file": "Form Request ke options",
+     "lang": "php",
+     "code": "protected $stopOnFirstFailure = true;   // pehli failure par ruk jao\nprotected $redirect = '/products/create';     // fail par is URL par bhejo\nprotected $redirectRoute = 'products.create'; // ya route naam\nprotected $errorBag = 'product';              // errors ke liye alag bag\n",
+     "variants": {
+      "11": "protected $stopOnFirstFailure = true;\nprotected $redirect = '/products/create';\nprotected $redirectRoute = 'products.create';\nprotected $errorBag = 'product';\n",
+      "12": "protected $stopOnFirstFailure = true;\nprotected $redirect = '/products/create';\nprotected $redirectRoute = 'products.create';\nprotected $errorBag = 'product';\n",
+      "13": "use Illuminate\\Foundation\\Http\\Attributes\\ErrorBag;\nuse Illuminate\\Foundation\\Http\\Attributes\\RedirectTo;\nuse Illuminate\\Foundation\\Http\\Attributes\\StopOnFirstFailure;\n\n#[StopOnFirstFailure]\n#[RedirectTo('/products/create')]\n#[ErrorBag('product')]\nclass StoreProductRequest extends FormRequest\n{\n    // ...\n}\n"
+     }
+    }
+   ],
+   "explain": [
+    "Properties wale options sab versions mein chalte hain.",
+    "Laravel 13 docs mein yahi cheezein attributes se bhi hoti hain: `StopOnFirstFailure`, `RedirectTo`, `RedirectToRoute`, `ErrorBag` aur `FailOnUnknownFields` (`Illuminate\\Foundation\\Http\\Attributes` namespace)."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Form Request options: Laravel 11, 12 aur 13",
+  "intro": "Form Request ka core (`rules()`, `authorize()`, `validated()`) teeno versions mein same hai. Laravel 13 mein options attributes se bhi set hote hain.",
+  "items": {
+   "11": "Properties se options: `$stopOnFirstFailure`, `$redirect`, `$redirectRoute`, `$errorBag`.",
+   "12": "Same as 11.",
+   "13": "Properties abhi bhi chalti hain, saath mein `#[StopOnFirstFailure]`, `#[RedirectTo]`, `#[RedirectToRoute]`, `#[ErrorBag]`, `#[FailOnUnknownFields]` attributes (13 docs ke hisaab se)."
+  }
+ },
+ "errors": [
+  {
+   "error": "403 This action is unauthorized.",
+   "cause": "Form Request ka `authorize()` `false` return kar raha hai.",
+   "fix": "Agar abhi permissions nahi chahiye to `return true;`, warna sahi condition likho (Module 12)."
+  },
+  {
+   "error": "Validation hi nahi chal rahi / controller seedha chal raha hai",
+   "cause": "Controller mein `Request` type-hint hai, `StoreProductRequest` nahi.",
+   "fix": "Method mein Form Request class type-hint karo aur uska `use` jodo."
+  },
+  {
+   "error": "Update par 'sku has already been taken'",
+   "cause": "`unique` rule mein current record ignore nahi hua.",
+   "fix": "`Rule::unique('products', 'sku')->ignore($this->route('product')?->id)`."
+  }
+ ],
+ "debug": {
+  "body": "Rules sahi lag rahe hain ya nahi, aur request class chali ya nahi, Tinker/`dd` se dekho.",
+  "code": [
+   {
+    "file": "Form Request mein",
+    "lang": "php",
+    "code": "public function rules(): array\n{\n    // dd($this->all());\n    return [ /* ... */ ];\n}\n"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Form Request banao:",
+  "tasks": [
+   "`php artisan make:request StoreProductRequest` chalao aur Module 09 ke rules `rules()` mein rakho",
+   "`store` mein request type-hint karo aur `validated()` use karo",
+   "Update ke liye `Rule::unique()->ignore()` wali shared request banao",
+   "`safe()->only(['name', 'price'])` try karo"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Form Request kab chalta hai?",
+   "options": [
+    "Controller ke baad",
+    "Controller se pehle, type-hint ki wajah se",
+    "Sirf manually",
+    "Migration ke saath"
+   ],
+   "answer": 1,
+   "why": "Type-hinted Form Request controller chalne se pehle validate hota hai."
+  },
+  {
+   "q": "`authorize()` kya batata hai?",
+   "options": [
+    "Rules",
+    "User yeh request kar sakta hai ya nahi",
+    "Redirect URL",
+    "Error messages"
+   ],
+   "answer": 1,
+   "why": "`authorize()` request ki permission check karta hai."
+  },
+  {
+   "q": "Validated data kaise milta hai?",
+   "options": [
+    "$request->all()",
+    "$request->validated()",
+    "$request->raw()",
+    "$request->clean()"
+   ],
+   "answer": 1,
+   "why": "`$request->validated()` sirf validated keys deta hai."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Form Request ka fayda?",
+   "a": "Validation aur authorization controller se alag ek class mein rehta hai, controller patla aur rules reusable hote hain."
+  },
+  {
+   "q": "Form Request mein `authorize()` kyun hai?",
+   "a": "Taaki request ki permission check bhi validation ke saath ek hi jagah ho."
+  },
+  {
+   "q": "Store aur update ke liye ek request ya do?",
+   "a": "Dono chalte hain. Ek shared request mein `$this->route('model')` se update/store pehchante hain, ya `StoreXRequest`/`UpdateXRequest` alag rakhte hain."
+  },
+  {
+   "q": "`validated()` aur `safe()` mein farak?",
+   "a": "`validated()` poora validated array. `safe()` ek object deta hai jisse `only()`/`except()` se subset le sakte ho."
+  },
+  {
+   "q": "Laravel 13 mein Form Request options kaise set hote hain?",
+   "a": "Properties ke saath attributes se bhi: `#[StopOnFirstFailure]`, `#[RedirectTo]`, `#[ErrorBag]` etc."
+  }
+ ],
+ "summary": [
+  "`make:request` se Form Request, `rules()` aur `authorize()`.",
+  "Controller mein type-hint karo, `validated()` use karo.",
+  "Update mein `Rule::unique()->ignore()` aur `$this->route('model')`.",
+  "`safe()->only()` se subset.",
+  "Laravel 13 mein redirect/error bag/stop-on-first-failure attributes se bhi."
+ ]
+}

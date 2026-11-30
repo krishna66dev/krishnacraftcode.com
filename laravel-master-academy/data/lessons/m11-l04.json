@@ -1,0 +1,201 @@
+{
+ "id": "m11-l04",
+ "title": "Password Hashing, Reset aur Change",
+ "minutes": 45,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Hashing aur encryption ka farak samajhna",
+  "`Hash::make`, `Hash::check` aur `hashed` cast use karna",
+  "Password reset ka poora flow samajhna",
+  "Development mein mail log driver se reset link dekhna",
+  "Logged-in user ka password badalna (`current_password` rule)"
+ ],
+ "prerequisites": [
+  "Logged-in User ko Access aur Routes ko Protect karna (m11-l03)"
+ ],
+ "sections": [
+  {
+   "heading": "Hashing vs encryption",
+   "body": "Password kabhi plain text mein store nahi karte. **Hashing** ek-tarfa hai: password se hash ban jaata hai par hash se password wapas nahi nikalta. Login par jo password aaya use hash karke database ke hash se compare karte hain. (Encryption do-tarfa hai: decrypt ho sakti hai, isliye password ke liye galat hai.)",
+   "code": [
+    {
+     "file": "Tinker",
+     "lang": "php",
+     "code": "use Illuminate\\Support\\Facades\\Hash;\n\n$hash = Hash::make('secret123');          // $2y$12$... (bcrypt)\nHash::check('secret123', $hash);          // true\nHash::check('galat', $hash);              // false\nHash::needsRehash($hash);                 // algorithm/rounds badle hain?\n",
+     "editable": true
+    },
+    {
+     "file": "app/Models/User.php (default)",
+     "lang": "php",
+     "code": "protected function casts(): array\n{\n    return [\n        'email_verified_at' => 'datetime',\n        'password' => 'hashed',\n    ];\n}\n"
+    }
+   ],
+   "explain": [
+    "`'password' => 'hashed'` cast se `User::create(['password' => 'secret123'])` automatically hash ho jaata hai.",
+    "Default bcrypt hota hai, aur rounds `.env` ke `BCRYPT_ROUNDS` se. Rounds badhane par Laravel login par purane hashes ko apne aap rehash kar deta hai (13 auth docs ke hisaab se).",
+    "Double hashing mat karo: cast ke saath `Hash::make()` bhi lagaoge to hash ka hash ban jaayega."
+   ],
+   "callout": {
+    "kind": "warn",
+    "text": "Kabhi `md5()` ya `sha1()` se password hash mat karo. Hamesha `Hash::make()` ya `hashed` cast."
+   }
+  },
+  {
+   "heading": "Password reset ka flow",
+   "body": "Real-world example: 'Password bhool gaye?' Flow:\n\n- User apna email deta hai, Laravel ek token wala link mail karta hai (token `password_reset_tokens` table mein hash ke saath store hota hai).\n- User link kholta hai (route ka naam `password.reset` hona chahiye), naya password deta hai.\n- Laravel token check karke password badal deta hai.\n\nLink bhejne ke liye mail config zaroori hai. Development mein `.env` mein `MAIL_MAILER=log` rakho, to email asli mein nahi jaata, `storage/logs/laravel.log` mein dikhta hai.",
+   "code": [
+    {
+     "file": "link bhejna",
+     "lang": "php",
+     "code": "use Illuminate\\Support\\Facades\\Password;\n\npublic function sendLink(Request $request)\n{\n    $request->validate(['email' => ['required', 'email']]);\n\n    $status = Password::sendResetLink($request->only('email'));\n\n    return $status === Password::RESET_LINK_SENT\n        ? back()->with('status', __($status))\n        : back()->withErrors(['email' => __($status)]);\n}\n",
+     "editable": true
+    },
+    {
+     "file": "password reset karna",
+     "lang": "php",
+     "code": "use App\\Models\\User;\nuse Illuminate\\Auth\\Events\\PasswordReset;\nuse Illuminate\\Support\\Facades\\Hash;\nuse Illuminate\\Support\\Str;\n\npublic function reset(Request $request)\n{\n    $request->validate([\n        'token'    => ['required'],\n        'email'    => ['required', 'email'],\n        'password' => ['required', 'confirmed', Password::min(8)],\n    ]);\n\n    $status = Password::reset(\n        $request->only('email', 'password', 'password_confirmation', 'token'),\n        function (User $user, string $password) {\n            $user->forceFill(['password' => Hash::make($password)])\n                 ->setRememberToken(Str::random(60));\n            $user->save();\n\n            event(new PasswordReset($user));\n        }\n    );\n\n    return $status === Password::PASSWORD_RESET\n        ? redirect()->route('login')->with('status', __($status))\n        : back()->withErrors(['email' => [__($status)]]);\n}\n",
+     "editable": true
+    },
+    {
+     "file": "routes/web.php",
+     "lang": "php",
+     "code": "Route::get('/forgot-password', fn () => view('auth.forgot-password'))\n    ->middleware('guest')->name('password.request');\n\nRoute::post('/forgot-password', [PasswordResetController::class, 'sendLink'])\n    ->middleware('guest')->name('password.email');\n\nRoute::get('/reset-password/{token}', fn (string $token) => view('auth.reset-password', ['token' => $token]))\n    ->middleware('guest')->name('password.reset');\n\nRoute::post('/reset-password', [PasswordResetController::class, 'reset'])\n    ->middleware('guest')->name('password.update');\n"
+    }
+   ],
+   "explain": [
+    "`Password::sendResetLink()` aur `Password::reset()` token banane/check karne ka kaam khud karte hain.",
+    "`password.reset` naam ka GET route zaroori hai, kyunki mail ka link isi route se banta hai.",
+    "Reset ke baad `setRememberToken(Str::random(60))` purane 'remember me' sessions ko invalid karta hai."
+   ]
+  },
+  {
+   "heading": "Logged-in user ka password badalna",
+   "body": "Settings page par: purana password check karo (`current_password` rule), phir naya do.",
+   "code": [
+    {
+     "file": "controller",
+     "lang": "php",
+     "code": "public function update(Request $request)\n{\n    $data = $request->validate([\n        'current_password' => ['required', 'current_password'],\n        'password'         => ['required', 'confirmed', Password::min(8)],\n    ]);\n\n    $request->user()->update(['password' => $data['password']]);   // hashed cast\n\n    return back()->with('success', 'Password badal gaya.');\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`current_password` rule logged-in user ke password se compare karta hai.",
+    "`update(['password' => ...])` hashed cast ki wajah se hash hoga."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Hashing aur reset: Laravel 11, 12 aur 13",
+  "intro": "`Hash`, `hashed` cast aur `Password` broker teeno versions mein same hain.",
+  "items": {
+   "11": "`password_reset_tokens` table default users migration mein aati hai. Default hasher bcrypt (`BCRYPT_ROUNDS`).",
+   "12": "Same as 11.",
+   "13": "Same as 11. Starter kits (Fortify) reset flow khud sambhalte hain."
+  }
+ },
+ "errors": [
+  {
+   "error": "Mail nahi ja raha / reset link nahi mil raha",
+   "cause": "Mail driver set nahi hai.",
+   "fix": "Development mein `MAIL_MAILER=log` rakho aur `storage/logs/laravel.log` mein link dekho."
+  },
+  {
+   "error": "Route [password.reset] not defined.",
+   "cause": "Reset link ke liye `password.reset` naam ka GET route nahi hai.",
+   "fix": "`Route::get('/reset-password/{token}', ...)->name('password.reset')` banao."
+  },
+  {
+   "error": "Reset ke baad bhi purana password chal raha hai / login nahi ho raha",
+   "cause": "Double hashing (cast + `Hash::make`), ya token expire ho gaya.",
+   "fix": "`hashed` cast ke saath `Hash::make` mat lagao, aur token ki validity (config `auth.passwords.users.expire`) check karo."
+  }
+ ],
+ "debug": {
+  "body": "Tokens aur hash dekho.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan db:table password_reset_tokens\ntail -f storage/logs/laravel.log"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Password flows banao:",
+  "tasks": [
+   "Tinker mein `Hash::make`, `Hash::check` aur `needsRehash` try karo",
+   "`.env` mein `MAIL_MAILER=log` set karo",
+   "Forgot password aur reset ke 4 routes banao aur reset link log mein dekho",
+   "Password change form banao jisme `current_password` rule ho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Password store karne ke liye kya sahi hai?",
+   "options": [
+    "md5",
+    "Hash::make() (bcrypt)",
+    "Encryption",
+    "Plain text"
+   ],
+   "answer": 1,
+   "why": "`Hash::make()` ya `hashed` cast."
+  },
+  {
+   "q": "Reset link ke liye kaunsa route naam zaroori hai?",
+   "options": [
+    "password.reset",
+    "reset",
+    "forgot",
+    "password.new"
+   ],
+   "answer": 0,
+   "why": "Mail ka link `password.reset` route se banta hai."
+  },
+  {
+   "q": "Development mein reset email kahan dikhta hai?",
+   "options": [
+    "Inbox",
+    "`storage/logs/laravel.log` (MAIL_MAILER=log)",
+    "Browser",
+    "Database"
+   ],
+   "answer": 1,
+   "why": "Log driver mail ko log file mein likhta hai."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Hashing aur encryption mein farak?",
+   "a": "Hashing ek-tarfa hai (hash se original nahi milta), encryption do-tarfa (decrypt ho sakta hai). Password ke liye hashing."
+  },
+  {
+   "q": "`hashed` cast kya karta hai?",
+   "a": "Model mein password set karte waqt use automatically hash kar deta hai."
+  },
+  {
+   "q": "Password reset flow samjhao.",
+   "a": "Email -> token wala link mail -> user naya password deta hai -> token check karke password badalta hai (`Password::sendResetLink`, `Password::reset`)."
+  },
+  {
+   "q": "`current_password` rule kya karta hai?",
+   "a": "Logged-in user ke maujooda password se input compare karta hai."
+  },
+  {
+   "q": "Bcrypt rounds badhane par kya hota hai?",
+   "a": "Laravel login par purane hashes ko naye rounds ke saath apne aap rehash kar deta hai."
+  }
+ ],
+ "summary": [
+  "Password hash karo, encrypt nahi: `Hash::make()` / `hashed` cast.",
+  "Double hashing se bacho.",
+  "Reset: `Password::sendResetLink()` aur `Password::reset()`, route `password.reset`.",
+  "Dev mein `MAIL_MAILER=log`.",
+  "Password change mein `current_password` rule."
+ ]
+}

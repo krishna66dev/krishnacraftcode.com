@@ -1,0 +1,211 @@
+{
+ "id": "m10-l04",
+ "title": "Conditional, Array, Password aur File Rules",
+ "minutes": 45,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "`required_if`, `sometimes`, `Rule::when` jaise conditional rules likhna",
+  "Array/nested items (`items.*`) validate karna",
+  "`Password` rule builder aur `confirmed` use karna",
+  "`Rule::in`, `Rule::enum` aur dates ke rules jaanna",
+  "File upload ke basic rules (`image`, `mimes`, `max`) jaanna"
+ ],
+ "prerequisites": [
+  "Messages, Attributes aur prepareForValidation (m10-l03)",
+  "Enums (m07-l05)"
+ ],
+ "sections": [
+  {
+   "heading": "Conditional rules",
+   "body": "Kabhi ek field tabhi zaroori hota hai jab doosri field mein koi value ho.",
+   "code": [
+    {
+     "file": "rules()",
+     "lang": "php",
+     "code": "use Illuminate\\Validation\\Rule;\n\nreturn [\n    'status' => ['required', 'in:draft,published'],\n    'published_at' => ['required_if:status,published', 'nullable', 'date'],\n\n    'coupon' => ['sometimes', 'string', 'max:20'],   // sirf bheja ho to\n\n    'gst_number' => [\n        Rule::requiredIf(fn () => $this->boolean('is_business')),\n        'nullable', 'string', 'size:15',\n    ],\n\n    'discount' => Rule::when($this->boolean('has_discount'),\n        ['required', 'numeric', 'between:1,90'],   // true ho to\n        ['nullable']                               // warna\n    ),\n];\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`required_if:status,published` – status `published` ho to field zaroori.",
+    "`sometimes` – field request mein ho tabhi rules lagao.",
+    "`Rule::requiredIf(fn)` – closure se condition.",
+    "`Rule::when(condition, rulesIfTrue, rulesIfFalse)` – poore rule-set ko condition se badalta hai."
+   ]
+  },
+  {
+   "heading": "Real-world example: Order ke items (array validation)",
+   "body": "Order form mein kai items aate hain: `items[0][id]`, `items[0][qty]`... Har item par rule `items.*.field` se.",
+   "code": [
+    {
+     "file": "rules()",
+     "lang": "php",
+     "code": "return [\n    'items'       => ['required', 'array', 'min:1'],\n    'items.*.id'  => ['required', 'distinct', 'exists:products,id'],\n    'items.*.qty' => ['required', 'integer', 'min:1', 'max:10'],\n];\n",
+     "editable": true
+    },
+    {
+     "file": "Blade mein errors",
+     "lang": "html",
+     "code": "@error('items.0.qty')\n    <small>{{ $message }}</small>\n@enderror\n"
+    }
+   ],
+   "explain": [
+    "`array` rule batata hai ki `items` ek array hai, `min:1` kam se kam ek item.",
+    "`distinct` – ek hi product do baar nahi.",
+    "Errors ki keys `items.0.qty`, `items.1.qty` jaisi hoti hain."
+   ]
+  },
+  {
+   "heading": "Password, confirmed aur Enum",
+   "body": "Strong password ke liye `Password` rule builder:",
+   "code": [
+    {
+     "file": "rules()",
+     "lang": "php",
+     "code": "use App\\Enums\\ProductStatus;\nuse Illuminate\\Validation\\Rule;\nuse Illuminate\\Validation\\Rules\\Password;\n\nreturn [\n    'password' => ['required', 'confirmed', Password::min(8)->letters()->mixedCase()->numbers()->symbols()],\n    // form mein password_confirmation field bhi chahiye\n\n    'status' => ['required', Rule::enum(ProductStatus::class)],\n    'category' => ['required', Rule::in(['electronics', 'books'])],\n    'launch' => ['required', 'date', 'after:today'],\n];\n",
+     "editable": true
+    },
+    {
+     "file": "AppServiceProvider::boot() (poore app ke liye default)",
+     "lang": "php",
+     "code": "use Illuminate\\Validation\\Rules\\Password;\n\nPassword::defaults(fn () => Password::min(8)->mixedCase()->numbers());\n// rule mein: 'password' => ['required', Password::defaults()]\n"
+    }
+   ],
+   "explain": [
+    "`confirmed` – `password` ke saath `password_confirmation` field match karti hai.",
+    "`Password::min(8)->letters()->mixedCase()->numbers()->symbols()` – strength rules chain karte hain. `->uncompromised()` leaked passwords check karta hai (internet chahiye).",
+    "`Rule::enum(...)` – backed Enum ki values hi allowed.",
+    "`after:today`, `before_or_equal:today` – date ke rules."
+   ]
+  },
+  {
+   "heading": "File ke basic rules",
+   "body": "Upload ka poora topic Module 14 mein hai, par validation abhi dekh lo:",
+   "code": [
+    {
+     "file": "rules()",
+     "lang": "php",
+     "code": "use Illuminate\\Validation\\Rules\\File;\n\nreturn [\n    'photo'  => ['required', 'image', 'mimes:jpg,jpeg,png', 'max:2048'],  // 2048 KB = 2 MB\n    'resume' => ['nullable', File::types(['pdf', 'docx'])->max(5 * 1024)],\n];\n"
+    }
+   ],
+   "explain": [
+    "`image` – sirf images. `mimes:jpg,png` – extensions. `max:2048` – file ke liye KB mein.",
+    "`File::types([...])->max(KB)` – file rule builder.",
+    "Form mein `enctype=\"multipart/form-data\"` zaroori hai (Module 14)."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Rules: Laravel 11, 12 aur 13",
+  "intro": "Conditional, array, password aur file rules teeno versions mein same hain.",
+  "items": {
+   "11": "`Rule::when`, `Rule::requiredIf`, `Rule::enum`, `Password` aur `File` rule builders available hain.",
+   "12": "Same as 11.",
+   "13": "Same as 11. Kuch naye rules ho sakte hain, poori list ke liye official validation docs ka 'Available Validation Rules' section dekho."
+  }
+ },
+ "errors": [
+  {
+   "error": "The password confirmation does not match.",
+   "cause": "Form mein `password_confirmation` field nahi hai ya value alag hai.",
+   "fix": "Field ka naam exactly `password_confirmation` rakho."
+  },
+  {
+   "error": "The items.0.qty field must be at least 1",
+   "cause": "Array item ka rule fail hua (error key mein index hota hai).",
+   "fix": "`@error('items.0.qty')` se dikhao ya `$errors->all()`."
+  },
+  {
+   "error": "The photo failed to upload / must be an image",
+   "cause": "Form mein `enctype=\"multipart/form-data\"` nahi, ya file type galat hai.",
+   "fix": "Form mein enctype lagao aur sahi file type bhejo."
+  }
+ ],
+ "debug": {
+  "body": "Array errors ki keys dekhne ke liye:",
+  "code": [
+   {
+    "file": "controller ya view",
+    "lang": "php",
+    "code": "dd($errors->keys());\n// ya: {{ json_encode($errors->messages()) }}\n"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Complex form validate karo:",
+  "tasks": [
+   "`status` ke hisaab se `published_at` ko `required_if` banao",
+   "`items.*` array rules likho aur galat qty bhej ke error key dekho",
+   "`Password::min(8)->mixedCase()->numbers()` aur `confirmed` lagao",
+   "`Rule::enum(ProductStatus::class)` aur date rule `after:today` lagao"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "`required_if:status,published` ka matlab?",
+   "options": [
+    "Hamesha required",
+    "status `published` ho to required",
+    "status ke bina required",
+    "Optional"
+   ],
+   "answer": 1,
+   "why": "Jab `status` ki value `published` ho tabhi field zaroori hai."
+  },
+  {
+   "q": "Array ke har element par rule kaise lagate hain?",
+   "options": [
+    "items[]",
+    "`items.*`",
+    "items:each",
+    "items.all"
+   ],
+   "answer": 1,
+   "why": "`items.*` ya `items.*.field`."
+  },
+  {
+   "q": "`confirmed` rule kis field se match karta hai?",
+   "options": [
+    "`password_confirm`",
+    "`password_confirmation`",
+    "`password2`",
+    "`confirm`"
+   ],
+   "answer": 1,
+   "why": "`{field}_confirmation` naam ki field se."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Conditional validation kaise karte hain?",
+   "a": "`required_if`, `sometimes`, `Rule::requiredIf()`, `Rule::when()` se."
+  },
+  {
+   "q": "Array validation kaise hoti hai?",
+   "a": "`items` par `array` rule aur har item ke liye `items.*.field` dot syntax."
+  },
+  {
+   "q": "`Password` rule builder kya karta hai?",
+   "a": "Password ki strength (min length, letters, mixed case, numbers, symbols, uncompromised) chain karke check karta hai."
+  },
+  {
+   "q": "`Rule::enum()` ka fayda?",
+   "a": "Backed Enum ki valid values hi allow karta hai, typos se bachata hai."
+  },
+  {
+   "q": "File upload validation mein `max` kis unit mein hota hai?",
+   "a": "Kilobytes (KB) mein, jaise `max:2048` = 2 MB."
+  }
+ ],
+ "summary": [
+  "Conditional: `required_if`, `sometimes`, `Rule::requiredIf`, `Rule::when`.",
+  "Arrays: `items` (`array`, `min`) aur `items.*.field`.",
+  "`Password::min(8)->...` aur `confirmed`.",
+  "`Rule::enum`, `Rule::in`, date rules (`after:today`).",
+  "File rules: `image`, `mimes`, `max` (KB), `File::types()`."
+ ]
+}

@@ -1,0 +1,197 @@
+{
+ "id": "m11-l05",
+ "title": "Email Verification aur Password Confirmation",
+ "minutes": 40,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "`MustVerifyEmail` aur `verified` middleware samajhna",
+  "Verification routes (`notice`, `verify`, `send`) banana",
+  "Registered event se verification mail bhejna",
+  "Sensitive actions ke liye `password.confirm` lagana"
+ ],
+ "prerequisites": [
+  "Password Hashing, Reset aur Change (m11-l04)",
+  "Mail config (`MAIL_MAILER=log`)"
+ ],
+ "sections": [
+  {
+   "heading": "Email verification kyun?",
+   "body": "Taaki pata chale ki user ka email asli hai aur uska apna hai. Verification ke baad hi user ko kuch features (jaise profile, orders) dene hain. Laravel iske liye `MustVerifyEmail` interface aur `verified` middleware deta hai.",
+   "code": [
+    {
+     "file": "app/Models/User.php",
+     "lang": "php",
+     "code": "use Illuminate\\Contracts\\Auth\\MustVerifyEmail;\nuse Illuminate\\Foundation\\Auth\\User as Authenticatable;\n\nclass User extends Authenticatable implements MustVerifyEmail\n{\n    // ...\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`users` table mein `email_verified_at` column pehle se hota hai.",
+    "Interface lagane ke baad registration par verification mail bhejne ke liye `Registered` event dispatch karna padta hai."
+   ]
+  },
+  {
+   "heading": "Real-world example: Verification routes",
+   "body": "Teen routes chahiye: notice (page jo bolta hai 'email verify karo'), verify (mail ka link), aur resend.",
+   "code": [
+    {
+     "file": "routes/web.php",
+     "lang": "php",
+     "code": "use Illuminate\\Foundation\\Auth\\EmailVerificationRequest;\nuse Illuminate\\Http\\Request;\n\nRoute::get('/email/verify', fn () => view('auth.verify-email'))\n    ->middleware('auth')->name('verification.notice');\n\nRoute::get('/email/verify/{id}/{hash}', function (EmailVerificationRequest $request) {\n    $request->fulfill();\n\n    return redirect()->route('dashboard');\n})->middleware(['auth', 'signed'])->name('verification.verify');\n\nRoute::post('/email/verification-notification', function (Request $request) {\n    $request->user()->sendEmailVerificationNotification();\n\n    return back()->with('status', 'Verification link bhej diya gaya!');\n})->middleware(['auth', 'throttle:6,1'])->name('verification.send');\n\n// Sirf verified users ke liye\nRoute::get('/profile', fn () => view('profile'))\n    ->middleware(['auth', 'verified'])->name('profile');\n",
+     "editable": true
+    },
+    {
+     "file": "RegisterController::store() mein",
+     "lang": "php",
+     "code": "use Illuminate\\Auth\\Events\\Registered;\n\n$user = User::create($data);\n\nevent(new Registered($user));   // verification mail yahin se jaati hai\n\nAuth::login($user);\n"
+    }
+   ],
+   "explain": [
+    "`verification.notice`, `verification.verify`, `verification.send` – yeh route naam Laravel ke andar use hote hain, isliye naam waise hi rakho.",
+    "`signed` middleware URL ke signature ko check karta hai (link tampering se bachav).",
+    "`EmailVerificationRequest` link ko validate karta hai, `fulfill()` email ko verified mark karta hai.",
+    "`verified` middleware unverified user ko notice page par bhej deta hai.",
+    "`throttle:6,1` – resend ko ek minute mein 6 baar tak limit karta hai."
+   ]
+  },
+  {
+   "heading": "Verification notice page",
+   "body": "User ko saaf bata do ki kya karna hai aur resend ka button do:",
+   "code": [
+    {
+     "file": "resources/views/auth/verify-email.blade.php",
+     "lang": "html",
+     "code": "<h1>Email verify karo</h1>\n<p>Humne tumhare email par ek link bheja hai. Link par click karo.</p>\n\n@if (session('status'))\n    <p role=\"status\">{{ session('status') }}</p>\n@endif\n\n<form method=\"POST\" action=\"{{ route('verification.send') }}\">\n    @csrf\n    <button type=\"submit\">Link dobara bhejo</button>\n</form>\n"
+    }
+   ]
+  },
+  {
+   "heading": "Password confirmation (sensitive actions)",
+   "body": "Kuch kaam (jaise account delete, payment details badalna) se pehle password dobara puchna chahiye, chahe user already login ho. Laravel iske liye `password.confirm` middleware deta hai:",
+   "code": [
+    {
+     "file": "routes/web.php",
+     "lang": "php",
+     "code": "Route::get('/settings/security', fn () => view('settings.security'))\n    ->middleware(['auth', 'password.confirm']);\n"
+    }
+   ],
+   "explain": [
+    "User pehli baar confirmation page par jaata hai (route `password.confirm` hona chahiye), password deta hai, phir kuch der tak dobara nahi puchta.",
+    "Starter kits mein yeh pages pehle se bane hote hain."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Verification: Laravel 11, 12 aur 13",
+  "intro": "`MustVerifyEmail`, `verified` middleware aur verification routes teeno versions mein same hain.",
+  "items": {
+   "11": "Manual verification routes upar jaise banate hain, ya Breeze se milte hain.",
+   "12": "Same as 11. Naye starter kits (Fortify) verification pages khud dete hain.",
+   "13": "Same as 11. Starter kits (Fortify) mein verification built-in hai."
+  }
+ },
+ "errors": [
+  {
+   "error": "Verification mail nahi aa rahi",
+   "cause": "`Registered` event dispatch nahi hua, ya mail driver set nahi hai.",
+   "fix": "`event(new Registered($user))` lagao aur `MAIL_MAILER=log` se log mein link dekho."
+  },
+  {
+   "error": "403 Invalid signature",
+   "cause": "Verify link galat ya badla hua hai, ya `APP_URL` mail ke link ke domain se match nahi karta.",
+   "fix": "`.env` ka `APP_URL` sahi rakho aur sahi link kholo."
+  },
+  {
+   "error": "Route [verification.notice] not defined.",
+   "cause": "`verified` middleware ko notice route nahi mila.",
+   "fix": "`verification.notice` naam ka route banao."
+  }
+ ],
+ "debug": {
+  "body": "Verification status Tinker se dekho.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan tinker\n>>> App\\Models\\User::first()->hasVerifiedEmail()\n>>> App\\Models\\User::first()->markEmailAsVerified()"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Verification lagao:",
+  "tasks": [
+   "`User` ko `MustVerifyEmail` implement karwao",
+   "Teen verification routes banao aur `verified` middleware se `/profile` protect karo",
+   "Register mein `event(new Registered($user))` lagao aur log mein link dekho",
+   "`password.confirm` middleware ek sensitive page par lagao"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Verified users ke liye kaunsa middleware hai?",
+   "options": [
+    "auth",
+    "verified",
+    "guest",
+    "signed"
+   ],
+   "answer": 1,
+   "why": "`verified` middleware sirf verified email wale users ko allow karta hai."
+  },
+  {
+   "q": "Registration par verification mail kaise jaati hai?",
+   "options": [
+    "Apne aap",
+    "`event(new Registered($user))` se",
+    "Cron se",
+    "Manually"
+   ],
+   "answer": 1,
+   "why": "`Registered` event dispatch karne par."
+  },
+  {
+   "q": "`signed` middleware kya check karta hai?",
+   "options": [
+    "Password",
+    "URL ka signature (tampering se bachav)",
+    "Login",
+    "Cache"
+   ],
+   "answer": 1,
+   "why": "Signed URL ko badla nahi ja sakta."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Email verification kaise implement karte hain?",
+   "a": "`User` mein `MustVerifyEmail`, verification routes, `Registered` event aur `verified` middleware."
+  },
+  {
+   "q": "`signed` URL kya hota hai?",
+   "a": "Aisa URL jisme signature hota hai, taaki koi use badal na sake."
+  },
+  {
+   "q": "`password.confirm` kab use karte hain?",
+   "a": "Sensitive actions (account delete, security settings) se pehle password dobara puchne ke liye."
+  },
+  {
+   "q": "`email_verified_at` kya hai?",
+   "a": "`users` table ka timestamp column jo batata hai ki email kab verify hua (null matlab nahi)."
+  },
+  {
+   "q": "Resend link par throttle kyun?",
+   "a": "Spam aur abuse se bachne ke liye."
+  }
+ ],
+ "summary": [
+  "`MustVerifyEmail` + `verified` middleware.",
+  "Teen routes: `verification.notice`, `verification.verify`, `verification.send`.",
+  "`event(new Registered($user))` se mail.",
+  "`signed` aur `throttle` security ke liye.",
+  "`password.confirm` sensitive actions ke liye."
+ ]
+}

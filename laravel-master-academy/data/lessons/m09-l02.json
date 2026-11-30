@@ -1,0 +1,189 @@
+{
+ "id": "m09-l02",
+ "title": "Read: Index (List, Search, Pagination) aur Show",
+ "minutes": 35,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Products ki list dikhana (`index`) with eager loading",
+  "Search aur pagination (`withQueryString`) jodna",
+  "Khali list ka empty state banana",
+  "`show` page route model binding ke saath banana"
+ ],
+ "prerequisites": [
+  "CRUD App ki Planning (m09-l01)",
+  "Retrieving Data (m07-l02)"
+ ],
+ "sections": [
+  {
+   "heading": "Layout pehle",
+   "body": "Sab pages ek layout use karenge. Flash messages ke liye bhi yahin jagah hogi (lesson 05 mein detail).",
+   "code": [
+    {
+     "file": "resources/views/components/layout.blade.php",
+     "lang": "html",
+     "code": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n    <meta charset=\"utf-8\">\n    <title>{{ $title ?? 'Products' }}</title>\n</head>\n<body>\n    <nav>\n        <a href=\"{{ route('products.index') }}\">Products</a>\n        <a href=\"{{ route('products.create') }}\">Naya product</a>\n    </nav>\n\n    @if (session('success'))\n        <p role=\"status\">{{ session('success') }}</p>\n    @endif\n\n    <main>{{ $slot }}</main>\n</body>\n</html>\n",
+     "editable": true
+    }
+   ]
+  },
+  {
+   "heading": "Index: list, search aur pagination",
+   "body": "Controller mein eager loading (N+1 se bachne ke liye), optional search aur pagination.",
+   "code": [
+    {
+     "file": "app/Http/Controllers/ProductController.php",
+     "lang": "php",
+     "code": "public function index(Request $request)\n{\n    $products = Product::with('category')\n        ->when($request->filled('q'), fn ($query) =>\n            $query->where('name', 'like', '%'.$request->q.'%'))\n        ->latest()\n        ->paginate(10)\n        ->withQueryString();\n\n    return view('products.index', compact('products'));\n}\n",
+     "editable": true
+    },
+    {
+     "file": "resources/views/products/index.blade.php",
+     "lang": "html",
+     "code": "<x-layout>\n    <x-slot:title>Products</x-slot:title>\n\n    <h1>Products</h1>\n\n    <form method=\"GET\" action=\"{{ route('products.index') }}\">\n        <input type=\"search\" name=\"q\" value=\"{{ request('q') }}\" placeholder=\"Naam dhundo\">\n        <button type=\"submit\">Search</button>\n    </form>\n\n    @if ($products->isEmpty())\n        <p>Koi product nahi mila.</p>\n    @else\n        <table>\n            <thead>\n                <tr><th>Naam</th><th>Category</th><th>Price</th><th>Stock</th><th></th></tr>\n            </thead>\n            <tbody>\n                @foreach ($products as $product)\n                    <tr>\n                        <td><a href=\"{{ route('products.show', $product) }}\">{{ $product->name }}</a></td>\n                        <td>{{ $product->category->name }}</td>\n                        <td>Rs. {{ $product->price }}</td>\n                        <td>{{ $product->stock }}</td>\n                        <td><a href=\"{{ route('products.edit', $product) }}\">Edit</a></td>\n                    </tr>\n                @endforeach\n            </tbody>\n        </table>\n\n        {{ $products->links() }}\n    @endif\n</x-layout>\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`with('category')` – N+1 se bachta hai.",
+    "`when(filled('q'), ...)` – search tabhi jab input bhara ho.",
+    "`withQueryString()` – page badalne par search bana rehta hai.",
+    "`route('products.show', $product)` – model dene se uski `id` URL mein lag jaati hai.",
+    "Khali list ke liye alag message: user ko lagna chahiye ki page toota nahi."
+   ],
+   "callout": {
+    "kind": "tip",
+    "text": "Laravel ki default pagination links Tailwind ke liye bani hain. Bootstrap use kar rahe ho to `AppServiceProvider::boot()` mein `Paginator::useBootstrapFive();` likho (`use Illuminate\\Pagination\\Paginator;`)."
+   }
+  },
+  {
+   "heading": "Show page",
+   "body": "Route model binding ki wajah se `show` mein product pehle se mila hota hai. Na mile to apne aap 404.",
+   "code": [
+    {
+     "file": "app/Http/Controllers/ProductController.php",
+     "lang": "php",
+     "code": "public function show(Product $product)\n{\n    $product->load('category');\n\n    return view('products.show', compact('product'));\n}\n"
+    },
+    {
+     "file": "resources/views/products/show.blade.php",
+     "lang": "html",
+     "code": "<x-layout>\n    <x-slot:title>{{ $product->name }}</x-slot:title>\n\n    <h1>{{ $product->name }}</h1>\n    <p>SKU: {{ $product->sku }}</p>\n    <p>Category: {{ $product->category->name }}</p>\n    <p>Price: Rs. {{ $product->price }}</p>\n    <p>Stock: {{ $product->stock }}</p>\n    <p>Status: {{ $product->is_active ? 'Active' : 'Inactive' }}</p>\n    <p>{{ $product->description }}</p>\n\n    <a href=\"{{ route('products.edit', $product) }}\">Edit</a>\n    <a href=\"{{ route('products.index') }}\">Wapas list par</a>\n</x-layout>\n",
+     "editable": true
+    }
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Index aur Show: Laravel 11, 12 aur 13",
+  "intro": "Index, search, pagination aur show teeno versions mein same chalte hain.",
+  "items": {
+   "11": "`when()`, `paginate()`, `withQueryString()`, route model binding available hain. Pagination default Tailwind views.",
+   "12": "Same as 11.",
+   "13": "Same as 11."
+  }
+ },
+ "errors": [
+  {
+   "error": "Attempt to read property \"name\" on null (category)",
+   "cause": "Product ki category nahi hai ya relation load nahi hui.",
+   "fix": "Seed data check karo, aur `with('category')` use karo (ya `withDefault()`)."
+  },
+  {
+   "error": "Pagination links page badalne par search hata deti hain",
+   "cause": "`withQueryString()` nahi lagaya.",
+   "fix": "`->paginate(10)->withQueryString()`."
+  },
+  {
+   "error": "404 on /products/5",
+   "cause": "Us id ka product database mein nahi hai (binding 404 deti hai).",
+   "fix": "`Product::find(5)` Tinker mein dekho aur seed chalao."
+  }
+ ],
+ "debug": {
+  "body": "List mein kitni queries chali dekho; N+1 nahi hona chahiye.",
+  "code": [
+   {
+    "file": "Tinker",
+    "lang": "php",
+    "code": "DB::enableQueryLog();\nProduct::with('category')->limit(10)->get()->each(fn ($p) => $p->category->name);\ncount(DB::getQueryLog());   // 2\n"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Read pages banao:",
+  "tasks": [
+   "Layout component banao (navbar aur `{{ $slot }}`)",
+   "`index` mein `with('category')`, search aur `paginate(10)` lagao",
+   "Khali list ke liye empty state dikhao",
+   "`show` page banao aur edit/back links jodo"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Index par N+1 se bachne ke liye kya lagate hain?",
+   "options": [
+    "all()",
+    "with('category')",
+    "find()",
+    "chunk()"
+   ],
+   "answer": 1,
+   "why": "`with('category')` category ek saath laa deta hai."
+  },
+  {
+   "q": "`withQueryString()` kya karta hai?",
+   "options": [
+    "Query cache karta hai",
+    "Page links mein search filters bana rakhta hai",
+    "Table banata hai",
+    "404 deta hai"
+   ],
+   "answer": 1,
+   "why": "Page badalne par `?q=...` jaise filters bane rehte hain."
+  },
+  {
+   "q": "`route('products.show', $product)` URL mein kya lagata hai?",
+   "options": [
+    "Poora model",
+    "Model ki route key (id)",
+    "Naam",
+    "Kuch nahi"
+   ],
+   "answer": 1,
+   "why": "Model dene par uski route key (default `id`) URL mein aati hai."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Index page par N+1 kaise rokte hain?",
+   "a": "`with('relation')` se eager loading karke."
+  },
+  {
+   "q": "Search ke liye `when()` kyun?",
+   "a": "Taaki filter tabhi lage jab input bhara ho, `if` ke bina saaf code."
+  },
+  {
+   "q": "Empty state kyun zaroori hai?",
+   "a": "Khali list par user ko saaf message milta hai ki data nahi hai, page toota nahi."
+  },
+  {
+   "q": "Route model binding show page mein kya fayda deti hai?",
+   "a": "Product pehle se mila hota hai aur na mile to apne aap 404."
+  },
+  {
+   "q": "`paginate()` aur `links()` ka kaam?",
+   "a": "Results ko pages mein baantna aur page links dikhana."
+  }
+ ],
+ "summary": [
+  "Layout component sab pages ke liye.",
+  "Index: `with()`, `when()` search, `paginate()->withQueryString()`.",
+  "Empty state alag dikhao.",
+  "Show: route model binding, `load('category')`.",
+  "`route('products.show', $product)` model se URL banata hai."
+ ]
+}

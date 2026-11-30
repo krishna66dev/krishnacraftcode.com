@@ -1,0 +1,198 @@
+{
+ "id": "m11-l02",
+ "title": "Manual Registration, Login aur Logout",
+ "minutes": 50,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Register form aur controller banana",
+  "Password ko safe hash karna",
+  "`Auth::attempt()` se login karna aur session regenerate karna",
+  "Sahi tareeke se logout karna",
+  "`guest` aur `auth` middleware se routes lagana"
+ ],
+ "prerequisites": [
+  "Authentication Concepts (m11-l01)",
+  "Form Requests aur Validation (Module 10)"
+ ],
+ "sections": [
+  {
+   "heading": "Plan",
+   "body": "Hum teen kaam banayenge: **register**, **login**, **logout**. Naye project mein `users` table aur `User` model pehle se hote hain. Default `User` model mein `password` ka `hashed` cast hota hai, isliye `User::create()` password ko apne aap hash kar deta hai."
+  },
+  {
+   "heading": "Registration",
+   "body": "Real-world example: naya user banana aur seedha login kara dena.",
+   "code": [
+    {
+     "file": "routes/web.php",
+     "lang": "php",
+     "code": "use App\\Http\\Controllers\\Auth\\LoginController;\nuse App\\Http\\Controllers\\Auth\\RegisterController;\n\nRoute::middleware('guest')->group(function () {\n    Route::get('/register', [RegisterController::class, 'create'])->name('register');\n    Route::post('/register', [RegisterController::class, 'store']);\n\n    Route::get('/login', [LoginController::class, 'create'])->name('login');\n    Route::post('/login', [LoginController::class, 'store']);\n});\n\nRoute::middleware('auth')->group(function () {\n    Route::post('/logout', [LoginController::class, 'destroy'])->name('logout');\n    Route::get('/dashboard', fn () => view('dashboard'))->name('dashboard');\n});\n"
+    },
+    {
+     "file": "app/Http/Controllers/Auth/RegisterController.php",
+     "lang": "php",
+     "code": "<?php\n\nnamespace App\\Http\\Controllers\\Auth;\n\nuse App\\Http\\Controllers\\Controller;\nuse App\\Models\\User;\nuse Illuminate\\Http\\Request;\nuse Illuminate\\Support\\Facades\\Auth;\nuse Illuminate\\Validation\\Rules\\Password;\n\nclass RegisterController extends Controller\n{\n    public function create()\n    {\n        return view('auth.register');\n    }\n\n    public function store(Request $request)\n    {\n        $data = $request->validate([\n            'name'     => ['required', 'string', 'max:100'],\n            'email'    => ['required', 'email', 'max:255', 'unique:users,email'],\n            'password' => ['required', 'confirmed', Password::min(8)],\n        ]);\n\n        $user = User::create($data);   // password 'hashed' cast se hash hota hai\n\n        Auth::login($user);\n        $request->session()->regenerate();\n\n        return redirect()->route('dashboard');\n    }\n}\n",
+     "editable": true
+    },
+    {
+     "file": "resources/views/auth/register.blade.php",
+     "lang": "html",
+     "code": "<form method=\"POST\" action=\"{{ route('register') }}\">\n    @csrf\n    <input name=\"name\" value=\"{{ old('name') }}\" placeholder=\"Naam\">\n    @error('name') <small>{{ $message }}</small> @enderror\n\n    <input name=\"email\" type=\"email\" value=\"{{ old('email') }}\" placeholder=\"Email\">\n    @error('email') <small>{{ $message }}</small> @enderror\n\n    <input name=\"password\" type=\"password\" placeholder=\"Password\">\n    @error('password') <small>{{ $message }}</small> @enderror\n\n    <input name=\"password_confirmation\" type=\"password\" placeholder=\"Password dobara\">\n\n    <button type=\"submit\">Register</button>\n</form>\n"
+    }
+   ],
+   "explain": [
+    "`guest` middleware: login ho chuke user ko register/login page par nahi aane deta.",
+    "`User::create($data)` – `$fillable` mein `name`, `email`, `password` hona chahiye (default User model mein hota hai).",
+    "`Auth::login($user)` – user ko login kar deta hai.",
+    "`$request->session()->regenerate()` – naya session id banata hai (**session fixation** attack se bachav)."
+   ]
+  },
+  {
+   "heading": "Login",
+   "body": "`Auth::attempt()` email se user dhundta hai aur password ka hash compare karta hai. Sahi ho to true.",
+   "code": [
+    {
+     "file": "app/Http/Controllers/Auth/LoginController.php",
+     "lang": "php",
+     "code": "public function create()\n{\n    return view('auth.login');\n}\n\npublic function store(Request $request)\n{\n    $credentials = $request->validate([\n        'email'    => ['required', 'email'],\n        'password' => ['required'],\n    ]);\n\n    if (Auth::attempt($credentials, $request->boolean('remember'))) {\n        $request->session()->regenerate();\n\n        return redirect()->intended(route('dashboard'));\n    }\n\n    return back()\n        ->withErrors(['email' => 'Email ya password galat hai.'])\n        ->onlyInput('email');\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`attempt($credentials)` – password ko khud hash nahi karte, Laravel hash se compare karta hai.",
+    "`redirect()->intended(...)` – user jis protected page par jaana chah raha tha wahan bhejta hai, na ho to diya hua default.",
+    "`onlyInput('email')` – sirf email purana wapas bharo, password kabhi nahi.",
+    "Galat email aur galat password ka message same rakho, taaki koi email ka pata na laga sake."
+   ]
+  },
+  {
+   "heading": "Logout",
+   "body": "Logout teen kaam karta hai: user ko logout, session invalidate aur CSRF token naya. Logout hamesha **POST** form se karo.",
+   "code": [
+    {
+     "file": "app/Http/Controllers/Auth/LoginController.php",
+     "lang": "php",
+     "code": "public function destroy(Request $request)\n{\n    Auth::logout();\n\n    $request->session()->invalidate();\n    $request->session()->regenerateToken();\n\n    return redirect('/');\n}\n"
+    },
+    {
+     "file": "layout mein",
+     "lang": "html",
+     "code": "@auth\n    <form method=\"POST\" action=\"{{ route('logout') }}\">\n        @csrf\n        <button type=\"submit\">Logout ({{ auth()->user()->name }})</button>\n    </form>\n@endauth\n"
+    }
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Manual auth: Laravel 11, 12 aur 13",
+  "intro": "`Auth::attempt()`, `Auth::login()`, `Auth::logout()` aur session regenerate teeno versions mein same hain.",
+  "items": {
+   "11": "Default `User` model mein `casts()` mein `'password' => 'hashed'` hota hai.",
+   "12": "Same as 11.",
+   "13": "Same as 11. Starter kits Fortify use karte hain, par manual `Auth` facade ka code waise hi chalta hai."
+  }
+ },
+ "errors": [
+  {
+   "error": "Route [login] not defined.",
+   "cause": "`auth` middleware login page par bhejna chahta hai par `login` naam ka route nahi hai.",
+   "fix": "`Route::get('/login', ...)->name('login');` banao."
+  },
+  {
+   "error": "Login hamesha fail (sahi password par bhi)",
+   "cause": "Password plain text mein save hua (hash nahi), ya `User` model mein `hashed` cast nahi hai.",
+   "fix": "`User::create()` hashed cast ke saath, ya `Hash::make($password)` use karo. Purane plain passwords reset karo."
+  },
+  {
+   "error": "419 Page Expired (login/logout par)",
+   "cause": "Form mein `@csrf` nahi hai.",
+   "fix": "Har POST form (logout bhi) mein `@csrf`."
+  }
+ ],
+ "debug": {
+  "body": "Users aur login state Tinker se dekho.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan tinker\n>>> App\\Models\\User::latest()->first()->password   // $2y$... se shuru hona chahiye\nphp artisan route:list --name=login"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Poora auth flow banao:",
+  "tasks": [
+   "Register aur login ke routes aur controllers banao",
+   "Register mein `Password::min(8)` aur `confirmed` lagao, aur `Auth::login()` ke baad session regenerate karo",
+   "Login mein `attempt()`, `intended()` aur galat credentials ka message banao",
+   "Logout POST form banao aur `@auth` mein dikhao"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Login ke baad `session()->regenerate()` kyun?",
+   "options": [
+    "Speed ke liye",
+    "Session fixation attack se bachne ke liye",
+    "Cache ke liye",
+    "Cookie hatane ke liye"
+   ],
+   "answer": 1,
+   "why": "Naya session id attacker ko purane id se session hijack karne se rokta hai."
+  },
+  {
+   "q": "Logout kaise karna chahiye?",
+   "options": [
+    "GET link se",
+    "POST form se: logout, session invalidate, token regenerate",
+    "Cookie delete karke",
+    "Kuch nahi"
+   ],
+   "answer": 1,
+   "why": "POST form se `Auth::logout()`, `invalidate()` aur `regenerateToken()`."
+  },
+  {
+   "q": "`redirect()->intended()` kya karta hai?",
+   "options": [
+    "Home par bhejta hai",
+    "User ko us page par bhejta hai jahan wo jaana chah raha tha",
+    "Logout karta hai",
+    "Error deta hai"
+   ],
+   "answer": 1,
+   "why": "Protected page se login par bheje gaye user ko wapas wahin bhejta hai."
+  }
+ ],
+ "interview": [
+  {
+   "q": "`Auth::attempt()` kya karta hai?",
+   "a": "Credentials se user dhundta hai, password hash compare karta hai, sahi ho to session mein login kara ke true return karta hai."
+  },
+  {
+   "q": "Session regenerate kyun zaroori hai?",
+   "a": "Session fixation se bachne ke liye: login ke baad naya session id banta hai."
+  },
+  {
+   "q": "Login error message mein email aur password ka alag message kyun nahi dete?",
+   "a": "Taaki attacker ko pata na chale ki email system mein hai ya nahi."
+  },
+  {
+   "q": "Logout GET se kyun nahi?",
+   "a": "State badalne wali kriya GET se nahi honi chahiye (CSRF, prefetch). POST form use karo."
+  },
+  {
+   "q": "`guest` middleware kya karta hai?",
+   "a": "Login ho chuke user ko login/register jaise pages se wapas dashboard par bhej deta hai."
+  }
+ ],
+ "summary": [
+  "Register: validate, `User::create()` (hashed cast), `Auth::login()`, session regenerate.",
+  "Login: `Auth::attempt()`, regenerate, `intended()`.",
+  "Logout: `Auth::logout()`, `invalidate()`, `regenerateToken()`, POST form.",
+  "`guest` aur `auth` middleware se routes.",
+  "Error message generic rakho aur password kabhi `old()` mein wapas mat bharo."
+ ]
+}

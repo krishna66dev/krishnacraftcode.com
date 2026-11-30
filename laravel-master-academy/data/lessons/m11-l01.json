@@ -1,0 +1,190 @@
+{
+ "id": "m11-l01",
+ "title": "Authentication Concepts aur Starter Kits",
+ "minutes": 30,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Authentication aur authorization ka farak samajhna",
+  "Guards aur providers ka idea jaanna",
+  "Session-based login kaise kaam karta hai samajhna",
+  "Starter kits, Fortify aur manual login mein se chunna"
+ ],
+ "prerequisites": [
+  "Forms and Validation (Module 10)",
+  "Middleware ka basic idea (m03-l02)"
+ ],
+ "sections": [
+  {
+   "heading": "Authentication vs Authorization",
+   "body": "**Authentication** batata hai ki *tum kaun ho* (login). **Authorization** batata hai ki *tum kya kar sakte ho* (permissions). Is module mein authentication, aur agle module (Module 12) mein authorization.",
+   "callout": {
+    "kind": "tip",
+    "text": "Airport par: passport dikhana authentication hai, boarding pass se sahi gate mein ghusna authorization hai."
+   }
+  },
+  {
+   "heading": "Guards aur providers",
+   "body": "Laravel ka authentication do hisson se bana hai:\n\n- **Guard** – batata hai har request mein user ko kaise pehchaanna hai (jaise **session** guard: login ke baad cookie se).\n- **Provider** – batata hai user ko kahan se laana hai (jaise **Eloquent** provider: `users` table se `User` model).\n\nYeh settings `config/auth.php` mein hoti hain. Zyada tar projects mein default `web` guard (session) aur `users` provider kaafi hota hai."
+  },
+  {
+   "heading": "Session-based login kaise chalta hai",
+   "body": "Real-world example: login ka safar.\n\n- User email aur password bhejta hai.\n- `Auth::attempt()` email se user dhundta hai aur password hash se compare karta hai.\n- Sahi hone par Laravel session mein user ki id rakhta hai aur browser ko session cookie deta hai.\n- Agli requests mein cookie se Laravel user ko pehchaan leta hai (`Auth::user()`).\n- Logout par session invalidate ho jaata hai.",
+   "code": [
+    {
+     "file": "config/auth.php (chhota hissa)",
+     "lang": "php",
+     "code": "<?php\n\nreturn [\n    'defaults' => [\n        'guard' => env('AUTH_GUARD', 'web'),\n        'passwords' => env('AUTH_PASSWORD_BROKER', 'users'),\n    ],\n\n    'guards' => [\n        'web' => [\n            'driver' => 'session',\n            'provider' => 'users',\n        ],\n    ],\n\n    'providers' => [\n        'users' => [\n            'driver' => 'eloquent',\n            'model' => env('AUTH_MODEL', App\\Models\\User::class),\n        ],\n    ],\n];\n"
+    }
+   ]
+  },
+  {
+   "heading": "Aapke paas kaunse raaste hain?",
+   "body": "Auth lagane ke teen tareeke:\n\n- **Starter kit**: `laravel new` ke saath poora login, registration, password reset, email verification wala system ek baar mein. Naye starter kits Laravel Fortify par bane hain.\n- **Fortify** (headless): sirf auth ka backend (routes aur logic), UI tum apna banao.\n- **Manual**: `Auth::attempt()` se khud likho. Seekhne ke liye sabse achha, aur agle lessons mein yahi karenge.\n\nBreeze aur Jetstream Laravel 12 se pehle ke starter kits the aur ab unhe naye updates nahi milte. Naye projects ke liye naye starter kits chuno.",
+   "code": [
+    {
+     "file": "terminal (naya project, starter kit ke saath)",
+     "lang": "bash",
+     "code": "laravel new my-app\n# installer poochhta hai: starter kit (React, Vue, Livewire...) ya None"
+    },
+    {
+     "file": "terminal (sirf manual seekhna ho to)",
+     "lang": "bash",
+     "code": "laravel new my-app\n# starter kit: None"
+    }
+   ],
+   "explain": [
+    "Installer ke kits ki list version ke saath badalti hai. Reports ke hisaab se Laravel 13 mein React, Svelte, Vue aur Livewire kits hain; apne installer ke prompts dekho.",
+    "Seekhne ke liye pehle manual banao, phir starter kit ka code padho, aur samajh aayega ki kit kya-kya karta hai."
+   ],
+   "callout": {
+    "kind": "warn",
+    "text": "Authentication khud banana risky hai (session fixation, brute force, password reset ki galtiyan). Real production project mein starter kit ya Fortify use karna behtar hai, aur manual code sirf seekhne ke liye."
+   }
+  }
+ ],
+ "versionDiff": {
+  "heading": "Authentication options: Laravel 11, 12 aur 13",
+  "intro": "Guards, providers aur `Auth::attempt()` teeno versions mein same hain. Farak starter kits mein hai.",
+  "items": {
+   "11": "Starter kits: Breeze (Blade/React/Vue/Livewire) aur Jetstream, jinhe 11 ke docs mein recommend kiya gaya hai.",
+   "12": "Naye starter kits (React, Vue, Livewire) Fortify par bane hain. Breeze aur Jetstream ko ab updates nahi milte.",
+   "13": "`laravel new` se starter kits (reports ke hisaab se React, Svelte, Vue, Livewire), sab Fortify par. 2FA aur passkeys ke options bhi aate hain. Official docs dekho."
+  },
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "laravel new my-app",
+    "variants": {
+     "11": "composer require laravel/breeze --dev\nphp artisan breeze:install",
+     "12": "laravel new my-app   # starter kit chuno",
+     "13": "laravel new my-app   # starter kit chuno"
+    }
+   }
+  ]
+ },
+ "errors": [
+  {
+   "error": "Auth lagaya par har user logout dikh raha hai",
+   "cause": "Session driver ya cookie setup mein dikkat (APP_URL/domain, HTTPS, session table).",
+   "fix": "`.env` mein `SESSION_DRIVER` aur `APP_URL` check karo, aur `database` driver ke liye `sessions` table migrate karo."
+  },
+  {
+   "error": "Authentication aur authorization mix ho gaye",
+   "cause": "Login (kaun) aur permission (kya kar sakta) alag cheezein hain.",
+   "fix": "Login `auth` middleware se, permissions Gates/Policies se (Module 12)."
+  },
+  {
+   "error": "Starter kit install karne ke baad purani routes/views toot gayi",
+   "cause": "Kit apne routes, views aur controllers add karta hai.",
+   "fix": "Naye/clean project mein kit lagao, ya `git` mein commit karke kit ka diff dekho."
+  }
+ ],
+ "debug": {
+  "body": "Auth ka status dekhne ke liye Tinker aur config.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan tinker\n>>> config('auth.defaults.guard')\n>>> config('auth.providers.users.model')\nphp artisan route:list"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Concepts pakke karo:",
+  "tasks": [
+   "`config/auth.php` kholo aur default guard aur provider pehchano",
+   "Authentication aur authorization ka ek apna example likho",
+   "Naye project mein starter kit lagao aur `php artisan route:list` se kit ke routes dekho",
+   "Note karo kit ne kaun si files banayi (controllers, views)"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Authentication kya batata hai?",
+   "options": [
+    "Tum kya kar sakte ho",
+    "Tum kaun ho",
+    "Database kaunsa hai",
+    "Route kaunsa hai"
+   ],
+   "answer": 1,
+   "why": "Authentication = tum kaun ho. Authorization = tum kya kar sakte ho."
+  },
+  {
+   "q": "Guard kya batata hai?",
+   "options": [
+    "User kahan se laana hai",
+    "Har request mein user ko kaise pehchaanna hai",
+    "Password kaise hash hota hai",
+    "Email kaise bhejna hai"
+   ],
+   "answer": 1,
+   "why": "Guard (jaise `session`) user ko pehchaanne ka tareeka hai. Provider user ko laane ka."
+  },
+  {
+   "q": "Naye Laravel projects ke starter kits kis par bane hain?",
+   "options": [
+    "Breeze",
+    "Fortify",
+    "Passport",
+    "Sanctum"
+   ],
+   "answer": 1,
+   "why": "Naye starter kits Laravel Fortify par bane hain."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Authentication aur authorization mein farak?",
+   "a": "Authentication: user kaun hai (login). Authorization: use kya karne ki permission hai."
+  },
+  {
+   "q": "Guard aur provider kya hain?",
+   "a": "Guard batata hai request mein user kaise pehchana jaye (session, token). Provider batata hai user kahan se aaye (Eloquent, database)."
+  },
+  {
+   "q": "Session-based authentication kaise kaam karta hai?",
+   "a": "Login ke baad user ki id session mein rakhi jaati hai aur browser ko session cookie milti hai; har request mein cookie se user pehchana jaata hai."
+  },
+  {
+   "q": "Fortify kya hai?",
+   "a": "Headless authentication backend jo login, registration, password reset, email verification aur 2FA ke routes aur logic deta hai, UI ke bina."
+  },
+  {
+   "q": "Starter kit vs manual auth kab?",
+   "a": "Real projects mein starter kit/Fortify. Seekhne ya bahut custom flows ke liye manual."
+  }
+ ],
+ "summary": [
+  "Authentication = kaun, authorization = kya kar sakta.",
+  "Guard (kaise pehchane) + provider (user kahan se).",
+  "`web` guard session cookie par chalta hai.",
+  "Starter kits (Fortify par bane) ya manual auth.",
+  "Production mein khud ka auth banane se bacho, kit/Fortify use karo."
+ ]
+}

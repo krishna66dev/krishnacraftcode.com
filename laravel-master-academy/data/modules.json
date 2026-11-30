@@ -498,7 +498,58 @@
    "title": "CRUD Operations",
    "level": "intermediate",
    "icon": "pencil-square",
-   "lessons": []
+   "lessons": [
+    {
+     "id": "m09-l01",
+     "title": "CRUD App ki Planning: Schema, Model aur Resource Routes",
+     "minutes": 35,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m09-l02",
+     "title": "Read: Index (List, Search, Pagination) aur Show",
+     "minutes": 35,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m09-l03",
+     "title": "Create: Form, Validation aur Store",
+     "minutes": 45,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m09-l04",
+     "title": "Update aur Delete: Edit Form, PUT aur DELETE",
+     "minutes": 40,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m09-l05",
+     "title": "Polish: Reusable Form, Flash Messages aur CRUD Checklist",
+     "minutes": 35,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    }
+   ]
   },
   {
    "id": "m10",
@@ -506,7 +557,68 @@
    "title": "Forms and Validation",
    "level": "intermediate",
    "icon": "ui-checks",
-   "lessons": []
+   "lessons": [
+    {
+     "id": "m10-l01",
+     "title": "Validation Basics: validate(), Rules aur Errors",
+     "minutes": 40,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m10-l02",
+     "title": "Form Requests: Validation ko controller se nikalna",
+     "minutes": 40,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m10-l03",
+     "title": "Messages, Attributes aur prepareForValidation",
+     "minutes": 35,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m10-l04",
+     "title": "Conditional, Array, Password aur File Rules",
+     "minutes": 45,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m10-l05",
+     "title": "Custom Validation Rules: Rule Classes aur Closures",
+     "minutes": 40,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m10-l06",
+     "title": "JSON/AJAX Validation, Error Bags aur Form UX",
+     "minutes": 35,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    }
+   ]
   },
   {
    "id": "m11",
@@ -514,7 +626,68 @@
    "title": "Authentication",
    "level": "intermediate",
    "icon": "shield-lock",
-   "lessons": []
+   "lessons": [
+    {
+     "id": "m11-l01",
+     "title": "Authentication Concepts aur Starter Kits",
+     "minutes": 30,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m11-l02",
+     "title": "Manual Registration, Login aur Logout",
+     "minutes": 50,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m11-l03",
+     "title": "Logged-in User ko Access aur Routes ko Protect karna",
+     "minutes": 35,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m11-l04",
+     "title": "Password Hashing, Reset aur Change",
+     "minutes": 45,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m11-l05",
+     "title": "Email Verification aur Password Confirmation",
+     "minutes": 40,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m11-l06",
+     "title": "Remember Me, Rate Limiting aur Starter Kits ka istemaal",
+     "minutes": 40,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    }
+   ]
   },
   {
    "id": "m12",

@@ -1,0 +1,136 @@
+{
+ "mcq": [
+  {
+   "q": "Authentication kya batata hai?",
+   "options": [
+    "Tum kya kar sakte ho",
+    "Tum kaun ho",
+    "Database kaunsa",
+    "Route kaunsa"
+   ],
+   "answer": 1,
+   "why": "Authentication = kaun; authorization = kya kar sakte ho."
+  },
+  {
+   "q": "Login ke baad `session()->regenerate()` kyun?",
+   "options": [
+    "Speed",
+    "Session fixation se bachne ke liye",
+    "Cache",
+    "Cookie hatane"
+   ],
+   "answer": 1,
+   "why": "Naya session id attacker ko purane id se hijack karne se rokta hai."
+  },
+  {
+   "q": "Logout kaise karna chahiye?",
+   "options": [
+    "GET link",
+    "POST form: logout, invalidate, regenerateToken",
+    "Cookie delete",
+    "Kuch nahi"
+   ],
+   "answer": 1,
+   "why": "POST form se teen kaam."
+  },
+  {
+   "q": "Password store karne ke liye kya sahi hai?",
+   "options": [
+    "md5",
+    "Hash::make() / `hashed` cast",
+    "Encryption",
+    "Plain text"
+   ],
+   "answer": 1,
+   "why": "Hash::make ya hashed cast."
+  },
+  {
+   "q": "Verified email wale users ke liye middleware?",
+   "options": [
+    "auth",
+    "verified",
+    "guest",
+    "signed"
+   ],
+   "answer": 1,
+   "why": "`verified` middleware."
+  },
+  {
+   "q": "Login par brute force se bachne ke liye kya lagate hain?",
+   "options": [
+    "Kuch nahi",
+    "RateLimiter / throttle",
+    "Bigger password",
+    "Cache"
+   ],
+   "answer": 1,
+   "why": "Rate limiting."
+  }
+ ],
+ "assignments": [
+  {
+   "title": "Poora login system",
+   "level": "Intermediate",
+   "brief": "Register, login, logout aur dashboard banao.",
+   "tasks": [
+    "`guest` aur `auth` middleware groups ke saath routes banao",
+    "Register: validate, `User::create`, `Auth::login`, session regenerate",
+    "Login: `Auth::attempt`, generic error, `intended()`",
+    "Logout POST form aur `@auth` navbar"
+   ],
+   "explain": "Har step mein session regenerate aur CSRF yaad rakho.",
+   "solution": [
+    {
+     "file": "routes/web.php",
+     "lang": "php",
+     "code": "Route::middleware('guest')->group(function () {\n    Route::get('/register', [RegisterController::class, 'create'])->name('register');\n    Route::post('/register', [RegisterController::class, 'store']);\n    Route::get('/login', [LoginController::class, 'create'])->name('login');\n    Route::post('/login', [LoginController::class, 'store']);\n});\n\nRoute::middleware('auth')->group(function () {\n    Route::post('/logout', [LoginController::class, 'destroy'])->name('logout');\n    Route::get('/dashboard', fn () => view('dashboard'))->name('dashboard');\n});\n"
+    }
+   ]
+  },
+  {
+   "title": "Login ko secure banao",
+   "level": "Intermediate",
+   "brief": "Rate limiting aur email verification jodo.",
+   "tasks": [
+    "Login par `RateLimiter` (5 attempts, key email|ip) lagao",
+    "User ko `MustVerifyEmail` implement karwao",
+    "Teen verification routes banao",
+    "`/profile` ko `['auth','verified']` se protect karo"
+   ],
+   "explain": "`Registered` event dispatch karna mat bhoolo, aur dev mein `MAIL_MAILER=log`.",
+   "solution": [
+    {
+     "file": "LoginController.php",
+     "lang": "php",
+     "code": "$key = Str::lower($request->email).'|'.$request->ip();\n\nif (RateLimiter::tooManyAttempts($key, 5)) {\n    throw ValidationException::withMessages(['email' => 'Bahut zyada koshishein.']);\n}\n\nif (! Auth::attempt($credentials)) {\n    RateLimiter::hit($key);\n    return back()->withErrors(['email' => 'Email ya password galat hai.']);\n}\n\nRateLimiter::clear($key);\n"
+    }
+   ]
+  }
+ ],
+ "interview": [
+  {
+   "q": "What is the difference between authentication and authorization?",
+   "a": "Authentication: user kaun hai. Authorization: use kya karne ki permission hai."
+  },
+  {
+   "q": "How does Auth::attempt work?",
+   "a": "Credentials se user dhundta hai, password hash compare karta hai, sahi ho to login kara ke true return karta hai."
+  },
+  {
+   "q": "Why regenerate the session after login?",
+   "a": "Session fixation se bachne ke liye."
+  },
+  {
+   "q": "How should passwords be stored?",
+   "a": "Hash karke (`Hash::make` / `hashed` cast), kabhi plain text ya md5 nahi."
+  },
+  {
+   "q": "How does email verification work in Laravel?",
+   "a": "`MustVerifyEmail`, `Registered` event, signed verification routes aur `verified` middleware."
+  },
+  {
+   "q": "How do you prevent brute-force login attempts?",
+   "a": "`RateLimiter` ya `throttle` middleware, key mein email aur IP."
+  }
+ ]
+}
