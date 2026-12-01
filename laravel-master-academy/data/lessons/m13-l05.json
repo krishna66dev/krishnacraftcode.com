@@ -1,0 +1,199 @@
+{
+ "id": "m13-l05",
+ "title": "Built-in Middleware aur Security Headers",
+ "minutes": 40,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "CSRF protection aur webhook exceptions (`validateCsrfTokens`) samajhna",
+  "Trusted proxies ka idea jaanna",
+  "`signed`, `throttle`, `cache.headers` jaise built-in middleware pehchanna",
+  "Security headers wala middleware likhna"
+ ],
+ "prerequisites": [
+  "Middleware Parameters aur Real-world Middleware (m13-l04)"
+ ],
+ "sections": [
+  {
+   "heading": "Laravel ke built-in middleware",
+   "body": "Laravel ke saath bahut se kaam ke middleware aate hain, aur `web` group ke andar kai apne aap chalte hain:\n\n- **Sessions, cookies aur CSRF protection** – `web` group mein.\n- `auth`, `guest`, `verified`, `password.confirm` – authentication ke liye.\n- `can:...` – authorization.\n- `signed` – signed URLs ki jaanch.\n- `throttle:...` – rate limiting.\n- `cache.headers` – cache headers set karna.\n\nInka poora alias table official middleware docs mein hai."
+  },
+  {
+   "heading": "CSRF: webhook ko chhodna",
+   "body": "Har POST/PUT/DELETE form mein CSRF token chahiye. Par bahar ki service (jaise payment gateway ka webhook) tumhare token ke bina POST karegi. Aise URLs ko CSRF check se alag karte hain:",
+   "code": [
+    {
+     "file": "bootstrap/app.php",
+     "lang": "php",
+     "code": "->withMiddleware(function (Middleware $middleware): void {\n    $middleware->validateCsrfTokens(except: [\n        'stripe/*',\n        'webhooks/*',\n    ]);\n})\n",
+     "editable": true
+    }
+   ],
+   "callout": {
+    "kind": "warn",
+    "text": "CSRF exception sirf unhi URLs ke liye do jahan koi aur tareeke se verification hota hai (jaise webhook ka signature check). Normal forms ke liye kabhi exception mat do."
+   }
+  },
+  {
+   "heading": "Real-world example: Security headers middleware",
+   "body": "Browser ko batane ke liye ki page ko kaise treat karna hai, kuch response headers lagate hain. Ek middleware sab responses mein ye jod sakta hai:",
+   "code": [
+    {
+     "file": "app/Http/Middleware/SecurityHeaders.php",
+     "lang": "php",
+     "code": "public function handle(Request $request, Closure $next): Response\n{\n    $response = $next($request);\n\n    $response->headers->set('X-Frame-Options', 'SAMEORIGIN');\n    $response->headers->set('X-Content-Type-Options', 'nosniff');\n    $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');\n\n    return $response;\n}\n",
+     "editable": true
+    },
+    {
+     "file": "bootstrap/app.php",
+     "lang": "php",
+     "code": "$middleware->append(\\App\\Http\\Middleware\\SecurityHeaders::class);"
+    }
+   ],
+   "explain": [
+    "`X-Frame-Options` – tumhari site ko doosri site ke iframe mein dikhne se rokta hai (clickjacking).",
+    "`X-Content-Type-Options: nosniff` – browser ko file type guess karne se rokta hai.",
+    "`Referrer-Policy` – doosri site par jaate waqt kitna URL bhejna hai.",
+    "Content-Security-Policy jaisa bada header alag se dhyan se banta hai, aur Security module (Module 22) mein dekhenge."
+   ]
+  },
+  {
+   "heading": "Trusted proxies",
+   "body": "Agar tumhari app load balancer ya reverse proxy (Nginx, Cloudflare) ke peeche hai, to Laravel ko batana padta hai ki kis proxy par bharosa karna hai, warna `$request->ip()` aur HTTPS detect galat aate hain.",
+   "code": [
+    {
+     "file": "bootstrap/app.php",
+     "lang": "php",
+     "code": "->withMiddleware(function (Middleware $middleware): void {\n    // Sirf tab jab app aise proxy ke peeche ho jo X-Forwarded-* headers set karta hai\n    $middleware->trustProxies(at: '*');\n})\n"
+    }
+   ],
+   "callout": {
+    "kind": "warn",
+    "text": "`at: '*'` har proxy par bharosa karta hai, isliye sirf tab lagao jab tumhara server sirf apne load balancer se hi baat karta ho. Warna proper IPs ki list do. Official middleware/requests docs dekho."
+   }
+  },
+  {
+   "heading": "Aur do cheezein",
+   "body": "Laravel input ko bhi middleware se saaf karta hai: strings ko trim karna aur khali string ko `null` banana. Zarurat par specific URLs ko exception de sakte ho (docs ke hisaab se `$middleware->trimStrings(...)` aur `convertEmptyStringsToNull(...)` mein). Aur response caching ke liye `cache.headers` middleware route par lagta hai:",
+   "code": [
+    {
+     "file": "routes/web.php",
+     "lang": "php",
+     "code": "Route::middleware('cache.headers:public;max_age=3600;etag')->group(function () {\n    Route::get('/about', fn () => view('about'));\n});\n"
+    }
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Built-in middleware config: Laravel 10 vs 11, 12, 13",
+  "intro": "CSRF, proxies aur input middleware ki settings Laravel 11 se `bootstrap/app.php` mein hain.",
+  "items": {
+   "11": "`validateCsrfTokens(except: [...])`, `trustProxies(at: ...)` aur baaki `withMiddleware()` mein. Laravel 10 ki `VerifyCsrfToken`/`TrustProxies` classes ab `app/Http/Middleware` mein nahi hoti.",
+   "12": "Same as 11.",
+   "13": "Same as 11. Built-in aliases ki latest list ke liye official middleware docs."
+  }
+ },
+ "errors": [
+  {
+   "error": "419 Page Expired on webhook / external POST",
+   "cause": "Bahar ki service CSRF token nahi bhejti.",
+   "fix": "Us URL ko `validateCsrfTokens(except: [...])` mein dalo aur signature verify karo."
+  },
+  {
+   "error": "`$request->ip()` hamesha 127.0.0.1 ya proxy ka IP aa raha hai",
+   "cause": "Trusted proxies set nahi hain.",
+   "fix": "Apne proxy ke hisaab se `trustProxies(at: ...)` set karo."
+  },
+  {
+   "error": "Security header ka asar nahi dikh raha",
+   "cause": "Middleware register nahi hua ya cache/proxy response ko badal raha hai.",
+   "fix": "`append` karo, browser DevTools mein headers dekho."
+  }
+ ],
+ "debug": {
+  "body": "Headers dekhne ke liye curl ya DevTools.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "curl -I http://localhost:8000/\n# X-Frame-Options, X-Content-Type-Options dikhne chahiye"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Security hardening:",
+  "tasks": [
+   "`SecurityHeaders` middleware banao aur `append` karo",
+   "`curl -I` se headers verify karo",
+   "`webhooks/*` ko CSRF exception do (sirf agar webhook route banaya ho)",
+   "Docs mein middleware alias table padho aur 5 aliases note karo"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Webhook par 419 aaye to kya karte hain?",
+   "options": [
+    "CSRF band kar do sab jagah",
+    "Sirf us URL ko `validateCsrfTokens(except: [...])` mein daalo (aur signature verify karo)",
+    "Cache clear",
+    "Kuch nahi"
+   ],
+   "answer": 1,
+   "why": "Sirf zaroori URL ko exception do."
+  },
+  {
+   "q": "`X-Frame-Options` kis ke liye hai?",
+   "options": [
+    "Speed",
+    "Clickjacking se bachne ke liye",
+    "Cache",
+    "Cookies"
+   ],
+   "answer": 1,
+   "why": "Site ko doosri site ke iframe mein dikhne se rokta hai."
+  },
+  {
+   "q": "Proxy ke peeche sahi IP ke liye kya set karte hain?",
+   "options": [
+    "Kuch nahi",
+    "Trusted proxies",
+    "Session driver",
+    "Locale"
+   ],
+   "answer": 1,
+   "why": "`trustProxies(at: ...)`."
+  }
+ ],
+ "interview": [
+  {
+   "q": "CSRF protection kaise kaam karta hai?",
+   "a": "Har session ke liye token hota hai aur POST/PUT/DELETE requests mein token check hota hai. Token na ho to 419."
+  },
+  {
+   "q": "Webhook ko CSRF se kyun alag karte hain?",
+   "a": "Bahar ki service tumhara session token nahi bhej sakti. Alag verification (jaise signature) se surakshit rakhte hain."
+  },
+  {
+   "q": "Trusted proxies kyun?",
+   "a": "Load balancer ke peeche `X-Forwarded-*` headers se sahi client IP aur HTTPS detect karne ke liye."
+  },
+  {
+   "q": "Security headers kyun lagate hain?",
+   "a": "Browser-level attacks (clickjacking, MIME sniffing) se bachne ke liye."
+  },
+  {
+   "q": "`signed` middleware kya karta hai?",
+   "a": "Signed URL ka signature check karta hai, taaki link badla na ja sake."
+  }
+ ],
+ "summary": [
+  "Built-in middleware: sessions, CSRF, auth, signed, throttle, cache.headers.",
+  "Webhooks ke liye `validateCsrfTokens(except: [...])`, sirf zaroori URLs.",
+  "Security headers middleware: frame, nosniff, referrer policy.",
+  "Trusted proxies proxy ke peeche zaroori.",
+  "Config sab `bootstrap/app.php` mein."
+ ]
+}

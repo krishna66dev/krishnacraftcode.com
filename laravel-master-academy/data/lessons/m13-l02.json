@@ -1,0 +1,186 @@
+{
+ "id": "m13-l02",
+ "title": "Apna Pehla Custom Middleware",
+ "minutes": 40,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Request par check karne wala middleware likhna (`EnsureUserIsActive`)",
+  "Response modify karne wala middleware likhna (`X-Response-Time`)",
+  "Request ko roakna (redirect/abort) aur aage jaane dena samajhna",
+  "Route par middleware lagana (class ya alias)"
+ ],
+ "prerequisites": [
+  "Middleware Concepts aur Request Pipeline (m13-l01)"
+ ],
+ "sections": [
+  {
+   "heading": "Real-world example: Inactive user ko rokna",
+   "body": "Admin ne kisi user ka account band kar diya (`is_active = false`). Aise user ko har protected page par rok do. Yeh check har controller mein likhne ki jagah ek middleware mein.",
+   "code": [
+    {
+     "file": "app/Http/Middleware/EnsureUserIsActive.php",
+     "lang": "php",
+     "code": "<?php\n\nnamespace App\\Http\\Middleware;\n\nuse Closure;\nuse Illuminate\\Http\\Request;\nuse Illuminate\\Support\\Facades\\Auth;\nuse Symfony\\Component\\HttpFoundation\\Response;\n\nclass EnsureUserIsActive\n{\n    public function handle(Request $request, Closure $next): Response\n    {\n        $user = $request->user();\n\n        if ($user && ! $user->is_active) {\n            Auth::logout();\n            $request->session()->invalidate();\n            $request->session()->regenerateToken();\n\n            return redirect()->route('login')\n                ->withErrors(['email' => 'Tumhara account band hai.']);\n        }\n\n        return $next($request);\n    }\n}\n",
+     "editable": true
+    },
+    {
+     "file": "routes/web.php",
+     "lang": "php",
+     "code": "use App\\Http\\Middleware\\EnsureUserIsActive;\n\nRoute::get('/dashboard', fn () => view('dashboard'))\n    ->middleware(['auth', EnsureUserIsActive::class]);\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "Check fail ho to `redirect()` return karo aur `$next` mat chalao, request wahin ruk jaati hai.",
+    "Sab theek ho to `return $next($request);`.",
+    "Pehle `auth`, phir apna middleware: order matter karta hai, kyunki `$request->user()` login ke baad hi milta hai.",
+    "`users` table mein `is_active` boolean column chahiye."
+   ]
+  },
+  {
+   "heading": "Response ko modify karna",
+   "body": "Kuch middleware response par kaam karte hain. Jaise har response mein `X-Response-Time` header jodna aur request ka time log karna.",
+   "code": [
+    {
+     "file": "app/Http/Middleware/LogRequestTime.php",
+     "lang": "php",
+     "code": "public function handle(Request $request, Closure $next): Response\n{\n    $start = microtime(true);\n\n    $response = $next($request);          // aage ka kaam hone do\n\n    $ms = round((microtime(true) - $start) * 1000, 2);\n\n    $response->headers->set('X-Response-Time', \"{$ms}ms\");\n    logger(\"{$request->method()} {$request->path()} took {$ms}ms\");\n\n    return $response;\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`$next($request)` ka result response hai, use badal kar return karo.",
+    "`$response->headers->set(...)` response header jodta hai (browser DevTools ke Network tab mein dikhega).",
+    "Request aur response dono par kaam ek hi middleware mein ho sakta hai."
+   ]
+  },
+  {
+   "heading": "Route par kaise lagayein",
+   "body": "Teen tareeke: class ka naam, alias (lesson 03), ya group:",
+   "code": [
+    {
+     "file": "routes/web.php",
+     "lang": "php",
+     "code": "use App\\Http\\Middleware\\LogRequestTime;\n\nRoute::get('/products', [ProductController::class, 'index'])\n    ->middleware(LogRequestTime::class);\n\nRoute::middleware(['auth', EnsureUserIsActive::class])->group(function () {\n    Route::get('/dashboard', fn () => view('dashboard'));\n    Route::resource('products', ProductController::class);\n});\n"
+    }
+   ],
+   "explain": [
+    "Alag-alag middleware ek array mein, order mein chalte hain.",
+    "Group mein lagane se andar ke sab routes par lagta hai."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Custom middleware: Laravel 11, 12 aur 13",
+  "intro": "Middleware class ka syntax teeno versions mein same hai (`handle(Request $request, Closure $next): Response`).",
+  "items": {
+   "11": "`make:middleware` ke stub mein `handle` ka return type `Response` (Symfony).",
+   "12": "Same as 11.",
+   "13": "Same as 11."
+  }
+ },
+ "errors": [
+  {
+   "error": "Attempt to read property \"is_active\" on null",
+   "cause": "Middleware `auth` se pehle chal gaya, to `$request->user()` null hai.",
+   "fix": "`->middleware(['auth', EnsureUserIsActive::class])` mein `auth` pehle rakho, ya null check lagao."
+  },
+  {
+   "error": "Redirect infinite loop (ERR_TOO_MANY_REDIRECTS)",
+   "cause": "Redirect wale route par bhi wahi middleware lagi hui hai.",
+   "fix": "Login/logout routes par yeh middleware mat lagao."
+  },
+  {
+   "error": "Middleware chala par response badla nahi",
+   "cause": "`$next($request)` ka result return nahi kiya.",
+   "fix": "`$response = $next($request); ... return $response;`."
+  }
+ ],
+ "debug": {
+  "body": "Middleware chal raha hai ya nahi dekhne ke liye `logger()`; header dekhne ke liye browser DevTools ya curl.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "curl -i http://localhost:8000/products | head -20\ntail -f storage/logs/laravel.log"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Do middleware banao:",
+  "tasks": [
+   "`EnsureUserIsActive` banao aur `users.is_active` column jodo",
+   "Dashboard par `['auth', EnsureUserIsActive::class]` lagao aur inactive user se test karo",
+   "`LogRequestTime` banao aur `X-Response-Time` header browser mein dekho",
+   "Log file mein request time dekho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Middleware request ko aage kaise bhejta hai?",
+   "options": [
+    "return redirect()",
+    "`return $next($request);`",
+    "`abort(200)`",
+    "`next()`"
+   ],
+   "answer": 1,
+   "why": "`$next($request)` agle layer ko deta hai."
+  },
+  {
+   "q": "Response modify karne ke liye kya karte hain?",
+   "options": [
+    "`$next` se pehle badlo",
+    "`$response = $next($request);` ke baad badalke return karo",
+    "Controller mein badlo",
+    "Kuch nahi ho sakta"
+   ],
+   "answer": 1,
+   "why": "`$next` ka result response hai, use badal kar return karte hain."
+  },
+  {
+   "q": "`['auth', EnsureUserIsActive::class]` mein order kyun zaroori hai?",
+   "options": [
+    "Style",
+    "`auth` pehle chale taaki `$request->user()` mil sake",
+    "Speed",
+    "Zaroori nahi"
+   ],
+   "answer": 1,
+   "why": "Middleware usi order mein chalte hain jis order mein likhe hain."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Request ko middleware mein kaise rokte hain?",
+   "a": "`$next` call kiye bina `redirect()`, `abort()` ya response return karke."
+  },
+  {
+   "q": "Response ko middleware mein kaise badalte hain?",
+   "a": "`$response = $next($request);` ke baad response modify karke return."
+  },
+  {
+   "q": "Middleware ka order kyun matter karta hai?",
+   "a": "Kyunki ye usi order mein chalte hain. Jaise `auth` pehle ho taaki baad ka middleware user dekh sake."
+  },
+  {
+   "q": "Kab middleware aur kab controller mein check?",
+   "a": "Jo check kai routes par chahiye (active user, logging, headers) wo middleware mein. Ek hi kaam ka specific logic controller mein."
+  },
+  {
+   "q": "Redirect loop kyun aata hai?",
+   "a": "Jab redirect wale route par bhi wahi middleware lagi ho."
+  }
+ ],
+ "summary": [
+  "`handle(Request $request, Closure $next): Response`.",
+  "Request rokne ke liye redirect/abort return karo, aage jaane dene ke liye `$next($request)`.",
+  "Response modify: `$response = $next($request)` ke baad.",
+  "Middleware order mein chalte hain (`auth` pehle).",
+  "Login/logout routes par rokne wala middleware mat lagao."
+ ]
+}

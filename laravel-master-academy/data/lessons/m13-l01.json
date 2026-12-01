@@ -1,0 +1,187 @@
+{
+ "id": "m13-l01",
+ "title": "Middleware Concepts aur Request Pipeline",
+ "minutes": 30,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Middleware kya hai aur kyun zaroori hai samajhna",
+  "Request pipeline (pyaaz ki parton jaisa) ka idea jaanna",
+  "Default `web` aur `api` groups kya karte hain jaanna",
+  "`php artisan make:middleware` se middleware banana"
+ ],
+ "prerequisites": [
+  "Request Lifecycle (m03-l02)",
+  "Authentication aur Authorization (Modules 11 aur 12)"
+ ],
+ "sections": [
+  {
+   "heading": "Middleware kya hai?",
+   "body": "Middleware ek filter hai jo HTTP request ke route/controller tak pahunchne **se pehle** (aur response wapas jaane **ke baad**) chalta hai. Laravel khud bhi bahut kaam middleware se karta hai: sessions, CSRF, cookies, authentication. Docs ke hisaab se `auth` middleware check karta hai ki user logged-in hai ya nahi, aur nahi ho to login page par bhej deta hai.",
+   "callout": {
+    "kind": "tip",
+    "text": "Middleware ko security guard samjho: gate par har aane wale ko check karta hai. Sab theek ho to andar jaane deta hai, warna wahin rok deta hai."
+   }
+  },
+  {
+   "heading": "Pyaaz ki parton jaisa pipeline",
+   "body": "Request kai middleware ki parton se guzar kar andar controller tak jaati hai, aur response wapas usi raaste se bahar aata hai.",
+   "code": [
+    {
+     "file": "Request ka safar (idea)",
+     "lang": "text",
+     "code": "Request\n  -> [ Middleware 1 ]\n      -> [ Middleware 2 ]\n          -> [ Middleware 3 ]\n              -> Controller / Route  -> Response\n          <- (Middleware 3 response ko dekhta hai)\n      <- (Middleware 2)\n  <- (Middleware 1)\nResponse browser ko\n"
+    }
+   ],
+   "explain": [
+    "Har middleware `$next($request)` se request ko agle layer ko deta hai.",
+    "`$next(...)` ke **pehle** ka code request par, **baad** ka code response par chalta hai.",
+    "Koi middleware request ko aage jaane se rok bhi sakta hai (redirect ya 403 return karke)."
+   ]
+  },
+  {
+   "heading": "Real-world example: Aapke project mein pehle se middleware",
+   "body": "Tumne ye middleware pehle hi use kiye hain:\n\n- `auth` – login check\n- `guest` – sirf logged-out users\n- `verified` – email verified\n- `can:update,product` – authorization\n- `throttle:5,1` – rate limit\n- `signed` – signed URLs\n\nAur Laravel ke do default **groups** hain jo routes files par apne aap lagte hain: `web` (routes/web.php: sessions, cookies, CSRF protection, route model binding) aur `api` (routes/api.php: bindings aur throttling, Sanctum ke saath stateful).",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan route:list -v\nphp artisan make:middleware EnsureUserIsActive"
+    }
+   ],
+   "explain": [
+    "`route:list -v` har route ke saath uske middleware dikhata hai.",
+    "`make:middleware` ek class `app/Http/Middleware/` mein banata hai."
+   ]
+  },
+  {
+   "heading": "Middleware class ka dhancha",
+   "body": "Har middleware class mein ek `handle` method hota hai jo request aur `$next` leta hai.",
+   "code": [
+    {
+     "file": "app/Http/Middleware/EnsureUserIsActive.php",
+     "lang": "php",
+     "code": "<?php\n\nnamespace App\\Http\\Middleware;\n\nuse Closure;\nuse Illuminate\\Http\\Request;\nuse Symfony\\Component\\HttpFoundation\\Response;\n\nclass EnsureUserIsActive\n{\n    public function handle(Request $request, Closure $next): Response\n    {\n        // Yahan request aate waqt ka kaam\n\n        $response = $next($request);\n\n        // Yahan response jaate waqt ka kaam\n\n        return $response;\n    }\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`Request $request` – aane wali request.",
+    "`Closure $next` – pipeline ka agla hissa.",
+    "Return type `Response` (Symfony ka), jisme redirect aur JSON response bhi aate hain."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Middleware ka setup: Laravel 10 vs 11, 12, 13",
+  "intro": "Middleware ka concept aur class same hai. Registration ki jagah Laravel 11 se badli.",
+  "items": {
+   "11": "`app/Http/Kernel.php` nahi hota. Middleware `bootstrap/app.php` ke `withMiddleware()` mein register hote hain (Laravel 10 tak yeh `Kernel.php` mein tha).",
+   "12": "Same as 11. 12 ke docs mein `withMiddleware(function (Middleware $middleware): void {`.",
+   "13": "Same as 12. Controller par middleware attributes (`#[Middleware]`) optional hain."
+  }
+ },
+ "errors": [
+  {
+   "error": "Class \"App\\Http\\Middleware\\EnsureUserIsActive\" not found",
+   "cause": "Middleware bana nahi ya namespace galat hai.",
+   "fix": "`php artisan make:middleware` chalao aur `use` check karo."
+  },
+  {
+   "error": "Purane tutorial ke hisaab se `app/Http/Kernel.php` dhundh rahe ho",
+   "cause": "Laravel 11+ mein yeh file nahi hoti.",
+   "fix": "Middleware `bootstrap/app.php` ke `withMiddleware()` mein jodo."
+  },
+  {
+   "error": "Middleware ka asar nahi dikh raha",
+   "cause": "Route par ya group mein lagaya nahi.",
+   "fix": "`php artisan route:list -v` mein check karo ki middleware lagi hai ya nahi."
+  }
+ ],
+ "debug": {
+  "body": "Route par kaunse middleware hain, `route:list -v` batata hai.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan route:list -v\nphp artisan route:list --path=dashboard -v"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Pipeline ko samjho:",
+  "tasks": [
+   "`php artisan route:list -v` chalao aur apne routes ke middleware dekho",
+   "`bootstrap/app.php` kholo aur `withMiddleware()` dhundo",
+   "`make:middleware EnsureUserIsActive` chalao aur file kholo",
+   "Pyaaz ki parton wala diagram apne shabdon mein likho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Middleware kab chalta hai?",
+   "options": [
+    "Sirf response ke baad",
+    "Request controller tak pahunchne se pehle aur response ke baad dono",
+    "Sirf migration par",
+    "Sirf login par"
+   ],
+   "answer": 1,
+   "why": "Request aur response dono ke raaste mein."
+  },
+  {
+   "q": "Laravel 11+ mein middleware register karne ki jagah?",
+   "options": [
+    "app/Http/Kernel.php",
+    "`bootstrap/app.php` ka `withMiddleware()`",
+    "`config/app.php`",
+    "`.env`"
+   ],
+   "answer": 1,
+   "why": "Laravel 11 se `bootstrap/app.php`."
+  },
+  {
+   "q": "`$next($request)` kya karta hai?",
+   "options": [
+    "Response bhejta hai",
+    "Request ko agle layer ko deta hai",
+    "Database save karta hai",
+    "Session start karta hai"
+   ],
+   "answer": 1,
+   "why": "Pipeline mein agle middleware/controller ko request deta hai."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Middleware kya hai?",
+   "a": "Ek layer jo HTTP request ko route/controller tak pahunchne se pehle aur response ko bhejne se pehle filter ya modify karti hai."
+  },
+  {
+   "q": "Default `web` aur `api` middleware groups kya hain?",
+   "a": "Laravel `routes/web.php` par `web` group (sessions, cookies, CSRF, bindings) aur `routes/api.php` par `api` group (bindings, throttling) apne aap lagata hai."
+  },
+  {
+   "q": "Middleware aur controller mein kya farak?",
+   "a": "Middleware cross-cutting kaam (auth, logging, headers) karta hai jo kai routes par lagta hai. Controller ek request ka asli business kaam."
+  },
+  {
+   "q": "Laravel 11 mein middleware configuration kahan hai?",
+   "a": "`bootstrap/app.php` ke `withMiddleware()` mein, `Kernel.php` hata diya gaya."
+  },
+  {
+   "q": "Kya middleware request ko rok sakta hai?",
+   "a": "Haan, redirect, abort ya response return karke, `$next` call kiye bina."
+  }
+ ],
+ "summary": [
+  "Middleware request ko controller se pehle aur response ko jaane se pehle filter karta hai.",
+  "Pipeline pyaaz ki parton jaisa hai: andar `$next($request)`, bahar response.",
+  "`web` aur `api` default groups hain.",
+  "Laravel 11+ mein configuration `bootstrap/app.php` mein.",
+  "`make:middleware` aur `route:list -v` zaroori tools hain."
+ ]
+}

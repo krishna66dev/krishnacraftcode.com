@@ -1,0 +1,198 @@
+{
+ "id": "m12-l05",
+ "title": "403 vs 404, API Authorization aur Authorization Testing",
+ "minutes": 40,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "403 aur 404 (`denyAsNotFound`) ka sahi use jaanna",
+  "`abort_if` / `abort_unless` use karna",
+  "JSON/API requests par 403 response samajhna",
+  "`actingAs` se authorization tests likhna"
+ ],
+ "prerequisites": [
+  "Roles aur Permissions (m12-l04)",
+  "Testing basics jhalak (m09-l05)"
+ ],
+ "sections": [
+  {
+   "heading": "403 ya 404?",
+   "body": "403 batata hai 'yeh hai, par tumhe ijaazat nahi'. Par kabhi record ka wajood hi chhupana hota hai (jaise doosre user ka private order). Tab **404** behtar hai.",
+   "code": [
+    {
+     "file": "app/Policies/OrderPolicy.php",
+     "lang": "php",
+     "code": "use Illuminate\\Auth\\Access\\Response;\n\npublic function view(User $user, Order $order): Response\n{\n    return $user->id === $order->user_id\n        ? Response::allow()\n        : Response::denyAsNotFound();   // 404 jaisa\n}\n",
+     "editable": true
+    },
+    {
+     "file": "controller ya route mein",
+     "lang": "php",
+     "code": "abort_if(! $request->user()->isAdmin(), 403);\nabort_unless($order->user_id === $request->user()->id, 404);\n"
+    }
+   ],
+   "explain": [
+    "`Response::denyAsNotFound()` – deny karta hai par 403 ki jagah 404 deta hai, taaki record ka pata hi na chale.",
+    "`abort_if(condition, status)` / `abort_unless(condition, status)` chhote inline checks hain."
+   ]
+  },
+  {
+   "heading": "API requests par",
+   "body": "JSON/API request par 403 ek JSON response deta hai (Accept header `application/json` ho to):",
+   "code": [
+    {
+     "file": "response (403)",
+     "lang": "json",
+     "code": "{\n  \"message\": \"This action is unauthorized.\"\n}"
+    },
+    {
+     "file": "routes/api.php",
+     "lang": "php",
+     "code": "Route::middleware('auth:sanctum')->group(function () {\n    Route::put('/products/{product}', [ProductApiController::class, 'update'])\n        ->middleware('can:update,product');\n});\n"
+    }
+   ],
+   "explain": [
+    "`auth:sanctum` API authentication hai (Module 16 mein). Abhi samjho: pehle authenticate, phir authorize.",
+    "Policy `Response::deny('msg')` ka message JSON mein `message` ban jaata hai."
+   ]
+  },
+  {
+   "heading": "Real-world example: Authorization tests",
+   "body": "Authorization ke bug sabse mehange hote hain, isliye har important rule ka test likho. `actingAs($user)` se kisi bhi user ki taraf se request:",
+   "code": [
+    {
+     "file": "tests/Feature/ProductAuthorizationTest.php",
+     "lang": "php",
+     "code": "<?php\n\nnamespace Tests\\Feature;\n\nuse App\\Enums\\UserRole;\nuse App\\Models\\Product;\nuse App\\Models\\User;\nuse Illuminate\\Foundation\\Testing\\RefreshDatabase;\nuse Tests\\TestCase;\n\nclass ProductAuthorizationTest extends TestCase\n{\n    use RefreshDatabase;\n\n    public function test_viewer_cannot_create_product(): void\n    {\n        $viewer = User::factory()->create(['role' => UserRole::Viewer]);\n\n        $this->actingAs($viewer)\n            ->get('/products/create')\n            ->assertForbidden();\n    }\n\n    public function test_owner_can_edit_own_product(): void\n    {\n        $editor = User::factory()->create(['role' => UserRole::Editor]);\n        $product = Product::factory()->create(['user_id' => $editor->id]);\n\n        $this->actingAs($editor)\n            ->get(\"/products/{$product->id}/edit\")\n            ->assertOk();\n    }\n\n    public function test_only_admin_can_delete(): void\n    {\n        $editor = User::factory()->create(['role' => UserRole::Editor]);\n        $product = Product::factory()->create(['user_id' => $editor->id]);\n\n        $this->actingAs($editor)\n            ->delete(\"/products/{$product->id}\")\n            ->assertForbidden();\n    }\n}\n",
+     "editable": true
+    },
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan test --filter=ProductAuthorizationTest"
+    }
+   ],
+   "explain": [
+    "`assertForbidden()` 403 check karta hai, `assertOk()` 200.",
+    "Har role aur har rule ka positive (allowed) aur negative (denied) test likho.",
+    "Factory se `Product` banane ke liye `ProductFactory` mein `user_id` ka relationship (`User::factory()`) chahiye."
+   ]
+  },
+  {
+   "heading": "Authorization audit checklist",
+   "body": "Release se pehle:\n\n- Har route/controller method par authorize (`Gate::authorize`, `can` middleware).\n- Edit/update/delete mein record-level check (policy).\n- Lists ko bhi owner/role ke hisaab se filter.\n- Sensitive fields (role, is_admin) kabhi fillable nahi.\n- Private records ke liye `denyAsNotFound()`.\n- Har role ke liye allowed aur denied tests.\n- Admin-only features alag middleware/gate ke peeche."
+  }
+ ],
+ "versionDiff": {
+  "heading": "Authorization responses aur tests: Laravel 11, 12 aur 13",
+  "intro": "`denyAsNotFound`, `abort_if` aur `actingAs` teeno versions mein same hain.",
+  "items": {
+   "11": "`Response::deny()`, `denyAsNotFound()`, `Gate::inspect()` available hain.",
+   "12": "Same as 11.",
+   "13": "Same as 11. Naye project mein test framework (PHPUnit/Pest) installer par chunna padta hai."
+  }
+ },
+ "errors": [
+  {
+   "error": "Test mein 403 ki jagah 302 (login redirect) aa raha hai",
+   "cause": "`actingAs()` nahi lagaya, to user guest hai.",
+   "fix": "`$this->actingAs($user)->...`."
+  },
+  {
+   "error": "Doosre user ko record ka existence pata chal raha hai",
+   "cause": "403 diya, 404 nahi.",
+   "fix": "Private records ke liye `Response::denyAsNotFound()`."
+  },
+  {
+   "error": "API par JSON ki jagah redirect/HTML aa raha hai",
+   "cause": "Request mein `Accept: application/json` nahi.",
+   "fix": "Header `Accept: application/json` bhejo (test mein `->getJson()`/`->putJson()`)."
+  }
+ ],
+ "debug": {
+  "body": "Test fail ho to response ka status aur body dekho.",
+  "code": [
+   {
+    "file": "test mein",
+    "lang": "php",
+    "code": "$response = $this->actingAs($user)->get('/products/create');\n$response->dump();          // body\n$response->dumpHeaders();\n"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Authorization ke tests likho:",
+  "tasks": [
+   "Viewer ke liye `create` 403 test likho",
+   "Owner ka `edit` 200 aur non-owner ka 403 test likho",
+   "Private record ke liye `denyAsNotFound()` aur 404 test likho",
+   "`php artisan test` chalao"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Record ka wajood chhupane ke liye kya use karte hain?",
+   "options": [
+    "Response::deny()",
+    "Response::denyAsNotFound()",
+    "abort(500)",
+    "redirect"
+   ],
+   "answer": 1,
+   "why": "`denyAsNotFound()` 404 deta hai."
+  },
+  {
+   "q": "Test mein kisi user ki taraf se request kaise karte hain?",
+   "options": [
+    "login()",
+    "`actingAs($user)`",
+    "asUser()",
+    "auth()->set()"
+   ],
+   "answer": 1,
+   "why": "`$this->actingAs($user)->get(...)`."
+  },
+  {
+   "q": "API par 403 ka response kya hota hai?",
+   "options": [
+    "HTML page",
+    "JSON `message`",
+    "Redirect",
+    "Kuch nahi"
+   ],
+   "answer": 1,
+   "why": "JSON request par `{ \"message\": \"This action is unauthorized.\" }`."
+  }
+ ],
+ "interview": [
+  {
+   "q": "403 aur 404 mein kab kya?",
+   "a": "403 jab user ko batana theek ho ki ijaazat nahi. 404 jab record ka wajood hi chhupana ho (`denyAsNotFound()`)."
+  },
+  {
+   "q": "`abort_if` aur `abort_unless` kya karte hain?",
+   "a": "Condition par `abort(status)` karte hain: `abort_if` condition true par, `abort_unless` false par."
+  },
+  {
+   "q": "Authorization ka test kaise likhte hain?",
+   "a": "`actingAs($user)` se request karke `assertForbidden()`/`assertOk()` check karte hain, har role ke liye."
+  },
+  {
+   "q": "API par authorization fail ka response?",
+   "a": "403 aur JSON body `{message: ...}`."
+  },
+  {
+   "q": "Authentication aur authorization API mein kaise jude hain?",
+   "a": "Pehle authenticate (`auth:sanctum`), phir authorize (`can` middleware ya `Gate::authorize`)."
+  }
+ ],
+ "summary": [
+  "403: ijaazat nahi. 404: record chhupana (`denyAsNotFound()`).",
+  "`abort_if`, `abort_unless` chhote checks.",
+  "API par 403 JSON.",
+  "`actingAs($user)` se authorization tests.",
+  "Har role ke allowed aur denied tests likho."
+ ]
+}

@@ -1,0 +1,212 @@
+{
+ "id": "m13-l03",
+ "title": "Middleware Register karna: Global, Groups aur Aliases",
+ "minutes": 40,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "`bootstrap/app.php` mein global middleware (`append`, `prepend`) jodna",
+  "Custom group banana (`appendToGroup`, `group`)",
+  "`web` aur `api` groups mein jodna (`web(append: ...)`)",
+  "Alias banana (`alias([...])`)",
+  "Route par middleware hatana (`withoutMiddleware`)"
+ ],
+ "prerequisites": [
+  "Apna Pehla Custom Middleware (m13-l02)"
+ ],
+ "sections": [
+  {
+   "heading": "Global middleware: har request par",
+   "body": "Jo middleware har HTTP request par chalna chahiye use `append` se global stack ke end mein jodte hain. Pehle chalana ho to `prepend`.",
+   "code": [
+    {
+     "file": "bootstrap/app.php",
+     "lang": "php",
+     "code": "use App\\Http\\Middleware\\LogRequestTime;\nuse Illuminate\\Foundation\\Configuration\\Middleware;\n\n->withMiddleware(function (Middleware $middleware) {\n    $middleware->append(LogRequestTime::class);      // stack ke end mein\n    $middleware->prepend(EnsureHttps::class);        // sabse pehle\n})\n",
+     "variants": {
+      "11": "->withMiddleware(function (Middleware $middleware) {\n    $middleware->append(LogRequestTime::class);\n    $middleware->prepend(EnsureHttps::class);\n})",
+      "12": "->withMiddleware(function (Middleware $middleware): void {\n    $middleware->append(LogRequestTime::class);\n    $middleware->prepend(EnsureHttps::class);\n})",
+      "13": "->withMiddleware(function (Middleware $middleware): void {\n    $middleware->append(LogRequestTime::class);\n    $middleware->prepend(EnsureHttps::class);\n})"
+     }
+    }
+   ],
+   "explain": [
+    "`withMiddleware(function (Middleware $middleware) { ... })` mein sab configuration hoti hai. 12 aur 13 ke docs mein closure ka `: void` return type bhi likha hota hai.",
+    "Global middleware **har** request par chalta hai (web aur api dono), isliye sirf zaroori cheezein yahan rakho."
+   ]
+  },
+  {
+   "heading": "Groups: web aur api mein jodna",
+   "body": "Sirf web routes ya sirf api routes par chalana ho to default groups mein jodo:",
+   "code": [
+    {
+     "file": "bootstrap/app.php",
+     "lang": "php",
+     "code": "->withMiddleware(function (Middleware $middleware): void {\n    $middleware->web(append: [\n        EnsureUserIsActive::class,\n    ]);\n\n    $middleware->api(prepend: [\n        EnsureApiKeyIsValid::class,\n    ]);\n})\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`web(append: [...])` – `routes/web.php` ke saare routes par.",
+    "`api(prepend: [...])` – `routes/api.php` ke routes par sabse pehle.",
+    "Default groups ko poora replace karna ho to `$middleware->group('web', [...])`, par isse framework ke zaroori middleware (session, CSRF) hat sakte hain, to dhyan se."
+   ]
+  },
+  {
+   "heading": "Real-world example: Apna group aur alias",
+   "body": "Admin routes ke liye ek custom group, aur chhote naam (alias) se middleware lagana:",
+   "code": [
+    {
+     "file": "bootstrap/app.php",
+     "lang": "php",
+     "code": "->withMiddleware(function (Middleware $middleware): void {\n    // Custom group\n    $middleware->appendToGroup('admin', [\n        'auth',\n        EnsureUserIsActive::class,\n        EnsureUserIsAdmin::class,\n    ]);\n\n    // Alias (chhota naam)\n    $middleware->alias([\n        'active' => EnsureUserIsActive::class,\n        'admin'  => EnsureUserIsAdmin::class,\n    ]);\n})\n",
+     "editable": true
+    },
+    {
+     "file": "routes/web.php",
+     "lang": "php",
+     "code": "Route::middleware('admin')->group(function () {      // group\n    Route::get('/admin', fn () => view('admin.index'));\n});\n\nRoute::get('/profile', [ProfileController::class, 'show'])\n    ->middleware(['auth', 'active']);                // alias\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "Group ka naam route par `->middleware('admin')` se lagta hai.",
+    "Laravel ke built-in aliases pehle se hain: `auth`, `guest`, `verified`, `signed`, `throttle`, `can` etc.",
+    "Alias aur group ka naam same mat rakho (jaise dono `admin`), warna confusion hoga."
+   ]
+  },
+  {
+   "heading": "Middleware hatana aur controller par",
+   "body": "Group mein kisi ek route par middleware nahi chahiye to `withoutMiddleware`. Controller ke andar middleware ke liye pehle `HasMiddleware` seekha hai:",
+   "code": [
+    {
+     "file": "routes/web.php",
+     "lang": "php",
+     "code": "Route::middleware(['auth', 'active'])->group(function () {\n    Route::get('/dashboard', fn () => view('dashboard'));\n\n    Route::get('/account-disabled', fn () => view('disabled'))\n        ->withoutMiddleware('active');\n});\n"
+    },
+    {
+     "file": "order ka khayal",
+     "lang": "text",
+     "code": "Middleware order mein chalte hain:\nglobal (prepend ... append) -> group middleware -> route middleware\nSession start hone ke baad hi auth kaam karta hai (web group ka kaam)."
+    }
+   ],
+   "explain": [
+    "`withoutMiddleware('active')` – alias ya class dono chal sakte hain.",
+    "Routes ke liye jo middleware zaroori hai, unka aapas ka order tab bhi theek rakho (jaise `auth` pehle).",
+    "Laravel mein kuch middleware ki sorting ke liye `priority` ka bhi concept hai, jo naye projects mein kam hi chhedna padta hai."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Middleware registration: Laravel 10 vs 11, 12, 13",
+  "intro": "`bootstrap/app.php` ka `withMiddleware()` Laravel 11 se hai. 11 ke docs mein closure ka `: void` nahi, 12 aur 13 ke docs mein hota hai.",
+  "items": {
+   "11": "`append`, `prepend`, `appendToGroup`, `prependToGroup`, `web()`, `api()`, `group()`, `alias()` sab `withMiddleware()` mein.",
+   "12": "Same API. Docs ke code mein closure par `: void` return type.",
+   "13": "Same API as 12 (13 docs mein bhi `withMiddleware(function (Middleware $middleware): void {`)."
+  }
+ },
+ "errors": [
+  {
+   "error": "Middleware alias [active] not defined (Target class [active] does not exist)",
+   "cause": "Alias `bootstrap/app.php` mein register nahi hua ya naam alag hai.",
+   "fix": "`$middleware->alias(['active' => EnsureUserIsActive::class])` jodo."
+  },
+  {
+   "error": "Global middleware ki wajah se login/CSS/API sab par asar",
+   "cause": "`append` global hai, har request par chalta hai.",
+   "fix": "Sirf zaroori cheezein global rakho, baaki group ya route par."
+  },
+  {
+   "error": "Middleware ka order galat (user null)",
+   "cause": "Group ya route par `auth` baad mein likha hai.",
+   "fix": "`['auth', 'active']` jaisa order rakho."
+  }
+ ],
+ "debug": {
+  "body": "Registered aliases aur route middleware `route:list -v` mein dikhte hain.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan route:list -v\nphp artisan optimize:clear"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Registration practice:",
+  "tasks": [
+   "`bootstrap/app.php` mein `LogRequestTime` ko `append` karo",
+   "`web(append: [...])` se ek middleware sirf web routes par lagao",
+   "`admin` naam ka group aur `active` alias banao",
+   "Ek route par `withoutMiddleware('active')` lagao aur `route:list -v` se verify karo"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Har request par chalne wala middleware kahan jodte hain?",
+   "options": [
+    "Route par",
+    "`$middleware->append(...)` (global)",
+    "Controller mein",
+    "`.env` mein"
+   ],
+   "answer": 1,
+   "why": "`append` ya `prepend` global stack mein."
+  },
+  {
+   "q": "Sirf web routes ke liye middleware kaise jodte hain?",
+   "options": [
+    "`$middleware->web(append: [...])`",
+    "Har route par",
+    "Global",
+    "Kuch nahi ho sakta"
+   ],
+   "answer": 0,
+   "why": "`web(append: [...])` default web group mein jodta hai."
+  },
+  {
+   "q": "Alias kaise banate hain?",
+   "options": [
+    "`$middleware->alias(['naam' => Class::class])`",
+    "`.env` mein",
+    "routes mein",
+    "Controller mein"
+   ],
+   "answer": 0,
+   "why": "`alias([...])` `withMiddleware()` ke andar."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Global aur route middleware mein farak?",
+   "a": "Global har request par chalta hai (`append`/`prepend`). Route middleware sirf us route/group par jahan lagaya ho."
+  },
+  {
+   "q": "`web` group mein middleware kaise jodte hain?",
+   "a": "`$middleware->web(append: [...])` ya `prepend: [...]` `bootstrap/app.php` mein."
+  },
+  {
+   "q": "Middleware alias kya hai?",
+   "a": "Class ka chhota naam jo `$middleware->alias()` se banta hai, taaki routes par `->middleware('active')` likh sakein."
+  },
+  {
+   "q": "Route se middleware kaise hatate hain?",
+   "a": "`->withoutMiddleware(...)` se."
+  },
+  {
+   "q": "Laravel 10 se 11 mein middleware config mein kya badla?",
+   "a": "`app/Http/Kernel.php` hata, aur sab `bootstrap/app.php` ke `withMiddleware()` mein aaya."
+  }
+ ],
+ "summary": [
+  "`withMiddleware()` mein `append`, `prepend`, `web()`, `api()`, `appendToGroup`, `group`, `alias`.",
+  "Global middleware har request par chalta hai, kam rakho.",
+  "Alias aur group se routes saaf rehte hain.",
+  "`withoutMiddleware` se ek route par hatao.",
+  "Order: global -> group -> route middleware."
+ ]
+}

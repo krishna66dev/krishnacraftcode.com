@@ -59,5 +59,7 @@ Open http://localhost:8000. An internet connection is needed for the CDN librari
 - [x] Batch 2 complete (Modules 05 to 09, 47 lessons in total so far)
 - [x] Module 10: Forms and Validation (6 lessons, with practice set)
 - [x] Module 11: Authentication (6 lessons, with practice set)
-- [ ] Batch 3 remaining: Modules 12 to 14, then Batches 4 to 6
+- [x] Module 12: Authorization and Permissions (6 lessons, with practice set)
+- [x] Module 13: Middleware (6 lessons, with practice set)
+- [ ] Batch 3 remaining: Module 14, then Batches 4 to 6
 - After adding lessons: add them to `data/modules.json`, then run `python tools/build_search_index.py`.

@@ -1,0 +1,213 @@
+{
+ "id": "m12-l03",
+ "title": "Controllers, Routes aur Blade mein Authorization",
+ "minutes": 45,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "`Gate::authorize()` se controller mein authorize karna",
+  "`can` middleware routes par lagana",
+  "Blade mein `@can`, `@cannot` use karna",
+  "Form Request ke `authorize()` mein policy lagana",
+  "Custom 403 page banana"
+ ],
+ "prerequisites": [
+  "Policies (m12-l02)",
+  "CRUD Operations (Module 09)"
+ ],
+ "sections": [
+  {
+   "heading": "Controller mein authorize karna",
+   "body": "Policy banane ke baad har method mein `Gate::authorize('ability', $model)` lagao. Authorize na ho to apne aap 403.",
+   "code": [
+    {
+     "file": "app/Http/Controllers/ProductController.php",
+     "lang": "php",
+     "code": "use App\\Models\\Product;\nuse Illuminate\\Support\\Facades\\Gate;\n\npublic function index()\n{\n    Gate::authorize('viewAny', Product::class);\n    // ...\n}\n\npublic function create()\n{\n    Gate::authorize('create', Product::class);\n    return view('products.create');\n}\n\npublic function edit(Product $product)\n{\n    Gate::authorize('update', $product);\n    return view('products.edit', compact('product'));\n}\n\npublic function update(UpdateProductRequest $request, Product $product)\n{\n    Gate::authorize('update', $product);\n    $product->update($request->validated());\n    // ...\n}\n\npublic function destroy(Product $product)\n{\n    Gate::authorize('delete', $product);\n    $product->delete();\n    // ...\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "Laravel 11+ ke base `Controller` mein `$this->authorize()` nahi hota, isliye `Gate::authorize()` use karte hain (ya `AuthorizesRequests` trait khud jodo).",
+    "`edit` aur `update` dono mein authorize lagao: sirf button chhupana kaafi nahi hai, URL seedha khola ja sakta hai.",
+    "Policy method ka naam ability se match hona chahiye (`update`, `delete`)."
+   ],
+   "callout": {
+    "kind": "warn",
+    "text": "Sirf Blade mein button chhupa dena security nahi hai. Asli check hamesha server par (controller/middleware/policy) hona chahiye."
+   }
+  },
+  {
+   "heading": "Route par can middleware",
+   "body": "Controller tak pahunchne se pehle hi authorize karna ho to `can` middleware:",
+   "code": [
+    {
+     "file": "routes/web.php",
+     "lang": "php",
+     "code": "use App\\Models\\Product;\n\nRoute::get('/products/{product}/edit', [ProductController::class, 'edit'])\n    ->middleware('can:update,product');\n\nRoute::get('/products/create', [ProductController::class, 'create'])\n    ->middleware('can:create,'.Product::class);\n\nRoute::get('/admin', fn () => view('admin'))\n    ->middleware('can:access-admin');\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`can:update,product` – `update` ability, aur `product` route parameter ka model (route model binding).",
+    "Model-less ability ke liye class ka naam: `'can:create,'.Product::class`.",
+    "Gate ke liye sirf naam: `can:access-admin`.",
+    "Laravel 13 docs mein `#[Authorize]` attribute se bhi controller par `can` lagta hai (exact syntax official docs mein dekho)."
+   ]
+  },
+  {
+   "heading": "Real-world example: Blade mein buttons aur lists",
+   "body": "Buttons sirf unko dikhao jo action kar sakte hain. Aur **list ko bhi filter karo**: policy rows nahi chhaantti.",
+   "code": [
+    {
+     "file": "resources/views/products/index.blade.php",
+     "lang": "html",
+     "code": "@can('create', App\\Models\\Product::class)\n    <a href=\"{{ route('products.create') }}\">Naya product</a>\n@endcan\n\n@foreach ($products as $product)\n    <p>\n        {{ $product->name }}\n\n        @can('update', $product)\n            <a href=\"{{ route('products.edit', $product) }}\">Edit</a>\n        @endcan\n\n        @can('delete', $product)\n            <form method=\"POST\" action=\"{{ route('products.destroy', $product) }}\">\n                @csrf @method('DELETE')\n                <button type=\"submit\">Delete</button>\n            </form>\n        @endcan\n    </p>\n@endforeach\n",
+     "editable": true
+    },
+    {
+     "file": "controller index (list ko bhi filter)",
+     "lang": "php",
+     "code": "public function index(Request $request)\n{\n    Gate::authorize('viewAny', Product::class);\n\n    $products = $request->user()->role === 'admin'\n        ? Product::latest()->paginate(10)\n        : Product::whereBelongsTo($request->user())->latest()->paginate(10);\n\n    return view('products.index', compact('products'));\n}\n"
+    }
+   ],
+   "explain": [
+    "`@can('update', $product)` / `@cannot(...)` / `@canany([...])` Blade directives.",
+    "`viewAny` sirf batata hai ki user list dekh sakta hai ya nahi. Konsi rows dikhani hain, yeh query se tay karte ho (`whereBelongsTo`)."
+   ]
+  },
+  {
+   "heading": "Form Request mein authorize()",
+   "body": "Form Request ke `authorize()` mein policy check lagao, to validation se pehle permission check ho jaata hai:",
+   "code": [
+    {
+     "file": "app/Http/Requests/StoreProductRequest.php",
+     "lang": "php",
+     "code": "use App\\Models\\Product;\n\npublic function authorize(): bool\n{\n    return $this->user()->can('create', Product::class);\n}\n",
+     "editable": true
+    },
+    {
+     "file": "resources/views/errors/403.blade.php",
+     "lang": "html",
+     "code": "<x-layout>\n    <h1>403: Ijaazat nahi hai</h1>\n    <p>{{ $exception->getMessage() ?: 'Tum yeh kaam nahi kar sakte.' }}</p>\n    <a href=\"{{ route('products.index') }}\">Wapas list par</a>\n</x-layout>\n"
+    }
+   ],
+   "explain": [
+    "`authorize()` `false` de to 403.",
+    "`resources/views/errors/403.blade.php` banane se Laravel apna custom 403 page dikhata hai. `$exception->getMessage()` mein policy ka deny message aata hai."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Authorize karne ke tareeke: Laravel 11, 12 aur 13",
+  "intro": "`Gate::authorize()`, `can` middleware aur `@can` teeno versions mein same hain.",
+  "items": {
+   "11": "Base `Controller` khali, `$this->authorize()` nahi. `Gate::authorize()` ya `can` middleware.",
+   "12": "Same as 11.",
+   "13": "Same as 11. Docs ke hisaab se `#[Authorize]` attribute controller par `can` middleware lagata hai (optional)."
+  }
+ },
+ "errors": [
+  {
+   "error": "403 sirf edit button chhupane se nahi rukta (URL kholne par bhi page khul raha hai)",
+   "cause": "Controller mein `Gate::authorize()` nahi lagaya.",
+   "fix": "`edit`, `update`, `destroy` sab mein authorize lagao."
+  },
+  {
+   "error": "Class \"App\\Models\\Product\" not found in can middleware",
+   "cause": "`'can:create,Product'` mein poora class naam nahi diya.",
+   "fix": "`'can:create,'.Product::class` (poora namespace)."
+  },
+  {
+   "error": "Non-owner ko bhi list mein doosron ke products dikh rahe hain",
+   "cause": "`viewAny` rows filter nahi karta.",
+   "fix": "Query mein `whereBelongsTo($user)` jaisa filter lagao."
+  }
+ ],
+ "debug": {
+  "body": "Route par kaunsa middleware laga hai `route:list -v` mein dikhta hai.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan route:list --path=products -v"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Poora CRUD authorize karo:",
+  "tasks": [
+   "Controller ke har method mein `Gate::authorize()` lagao",
+   "`edit` route par `can:update,product` middleware lagao",
+   "Blade mein buttons `@can` se dikhao",
+   "Custom 403 page banao aur doosre ka product edit karke dekho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Laravel 11+ controller mein authorize kaise karte hain?",
+   "options": [
+    "$this->authorize() hamesha",
+    "`Gate::authorize()` ya `can` middleware",
+    "Sirf Blade",
+    "`.env`"
+   ],
+   "answer": 1,
+   "why": "Base controller khali hai, to `Gate::authorize()`."
+  },
+  {
+   "q": "`can:update,product` mein `product` kya hai?",
+   "options": [
+    "Table",
+    "Route parameter ka model (binding)",
+    "Policy naam",
+    "Column"
+   ],
+   "answer": 1,
+   "why": "Route model binding se mila `product` model."
+  },
+  {
+   "q": "Button `@can` se chhupana kaafi hai?",
+   "options": [
+    "Haan",
+    "Nahi, server par authorize bhi zaroori",
+    "Sirf admin ke liye",
+    "Kabhi nahi"
+   ],
+   "answer": 1,
+   "why": "Asli check controller/middleware/policy mein hona chahiye."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Controller mein authorization kaise lagate hain?",
+   "a": "`Gate::authorize('ability', $model)`, `can` middleware, ya Laravel 13 ka `#[Authorize]` attribute."
+  },
+  {
+   "q": "`viewAny` list ko filter karta hai?",
+   "a": "Nahi. Wo sirf permission batata hai. Rows ko query se filter karna padta hai."
+  },
+  {
+   "q": "Blade se button chhupana kaafi kyun nahi?",
+   "a": "Kyunki URL seedha khola ja sakta hai. Server-side check zaroori hai."
+  },
+  {
+   "q": "Custom 403 page kaise banate hain?",
+   "a": "`resources/views/errors/403.blade.php` banake."
+  },
+  {
+   "q": "Form Request ka `authorize()` kab use karte hain?",
+   "a": "Validation se pehle permission check karne ke liye."
+  }
+ ],
+ "summary": [
+  "`Gate::authorize()` har method mein, `can` middleware routes par.",
+  "`@can`, `@cannot`, `@canany` Blade mein.",
+  "Server-side check zaroori, Blade sirf UX.",
+  "List ko query se filter karo (`whereBelongsTo`).",
+  "Custom 403 page: `errors/403.blade.php`."
+ ]
+}

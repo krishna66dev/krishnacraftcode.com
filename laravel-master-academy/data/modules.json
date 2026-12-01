@@ -695,7 +695,68 @@
    "title": "Authorization and Permissions",
    "level": "intermediate",
    "icon": "key",
-   "lessons": []
+   "lessons": [
+    {
+     "id": "m12-l01",
+     "title": "Authorization Concepts aur Gates",
+     "minutes": 35,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m12-l02",
+     "title": "Policies: Model ke Rules ek Class mein",
+     "minutes": 45,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m12-l03",
+     "title": "Controllers, Routes aur Blade mein Authorization",
+     "minutes": 45,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m12-l04",
+     "title": "Roles aur Permissions: Design aur Implementation",
+     "minutes": 45,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m12-l05",
+     "title": "403 vs 404, API Authorization aur Authorization Testing",
+     "minutes": 40,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m12-l06",
+     "title": "Mini Project: Role-based Products Admin",
+     "minutes": 50,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    }
+   ]
   },
   {
    "id": "m13",
@@ -703,7 +764,68 @@
    "title": "Middleware",
    "level": "intermediate",
    "icon": "funnel",
-   "lessons": []
+   "lessons": [
+    {
+     "id": "m13-l01",
+     "title": "Middleware Concepts aur Request Pipeline",
+     "minutes": 30,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m13-l02",
+     "title": "Apna Pehla Custom Middleware",
+     "minutes": 40,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m13-l03",
+     "title": "Middleware Register karna: Global, Groups aur Aliases",
+     "minutes": 40,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m13-l04",
+     "title": "Middleware Parameters aur Real-world Middleware",
+     "minutes": 45,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m13-l05",
+     "title": "Built-in Middleware aur Security Headers",
+     "minutes": 40,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m13-l06",
+     "title": "Terminable Middleware, Testing aur Debugging",
+     "minutes": 35,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    }
+   ]
   },
   {
    "id": "m14",

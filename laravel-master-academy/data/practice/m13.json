@@ -1,0 +1,136 @@
+{
+ "mcq": [
+  {
+   "q": "Laravel 11+ mein middleware register karne ki jagah?",
+   "options": [
+    "app/Http/Kernel.php",
+    "`bootstrap/app.php` ka `withMiddleware()`",
+    "`config/app.php`",
+    "`.env`"
+   ],
+   "answer": 1,
+   "why": "Laravel 11 se `bootstrap/app.php`."
+  },
+  {
+   "q": "`$next($request)` kya karta hai?",
+   "options": [
+    "Response bhejta hai",
+    "Request ko agle layer ko deta hai",
+    "Session start karta hai",
+    "Database save"
+   ],
+   "answer": 1,
+   "why": "Pipeline mein agle layer ko request deta hai."
+  },
+  {
+   "q": "Har request par chalne wala middleware kahan jodte hain?",
+   "options": [
+    "Route par",
+    "`$middleware->append(...)`",
+    "Controller mein",
+    "`.env`"
+   ],
+   "answer": 1,
+   "why": "Global stack mein `append`/`prepend`."
+  },
+  {
+   "q": "`role:editor,admin` mein parameters `handle` ko kaise milte hain?",
+   "options": [
+    "`string ...$roles`",
+    "Query string",
+    "Session",
+    "Config"
+   ],
+   "answer": 0,
+   "why": "Comma-separated values arguments ban jaate hain."
+  },
+  {
+   "q": "`terminate()` kab chalta hai?",
+   "options": [
+    "Response se pehle",
+    "Response browser ko bhejne ke baad",
+    "Request ke saath",
+    "Kabhi nahi"
+   ],
+   "answer": 1,
+   "why": "Response bhej diye jaane ke baad."
+  },
+  {
+   "q": "Webhook par 419 aaye to kya karte hain?",
+   "options": [
+    "CSRF sab jagah band",
+    "Sirf us URL ko `validateCsrfTokens(except: [...])` mein daalo",
+    "Cache clear",
+    "Kuch nahi"
+   ],
+   "answer": 1,
+   "why": "Sirf zaroori URL ko exception."
+  }
+ ],
+ "assignments": [
+  {
+   "title": "Active user aur request time",
+   "level": "Intermediate",
+   "brief": "Do custom middleware banao aur register karo.",
+   "tasks": [
+    "`EnsureUserIsActive` banao: inactive user ko logout karke login par bhejo",
+    "`LogRequestTime` banao: `X-Response-Time` header jodo",
+    "Dashboard par `['auth', 'active']` lagao (alias banao)",
+    "`LogRequestTime` ko global `append` karo"
+   ],
+   "explain": "`$next($request)` se pehle request par, baad mein response par kaam hota hai.",
+   "solution": [
+    {
+     "file": "bootstrap/app.php",
+     "lang": "php",
+     "code": "->withMiddleware(function (Middleware $middleware): void {\n    $middleware->alias(['active' => \\App\\Http\\Middleware\\EnsureUserIsActive::class]);\n    $middleware->append(\\App\\Http\\Middleware\\LogRequestTime::class);\n})\n"
+    }
+   ]
+  },
+  {
+   "title": "Role middleware aur test",
+   "level": "Intermediate",
+   "brief": "`role:editor,admin` middleware banao aur test likho.",
+   "tasks": [
+    "`EnsureUserHasRole` banao (`string ...$roles`)",
+    "Alias `role` do aur `/reports` par `role:editor,admin` lagao",
+    "Viewer ke liye 403 test likho",
+    "Admin ke liye 200 test likho"
+   ],
+   "explain": "Alias aur parameters se routes saaf rehte hain.",
+   "solution": [
+    {
+     "file": "test",
+     "lang": "php",
+     "code": "$this->actingAs($viewer)->get('/reports')->assertForbidden();\n$this->actingAs($admin)->get('/reports')->assertOk();\n"
+    }
+   ]
+  }
+ ],
+ "interview": [
+  {
+   "q": "What is middleware in Laravel?",
+   "a": "Request ko route/controller tak pahunchne se pehle aur response ko jaane se pehle filter ya modify karne wali layer."
+  },
+  {
+   "q": "Where do you register middleware in Laravel 11+?",
+   "a": "`bootstrap/app.php` ke `withMiddleware()` mein: `append`, `prepend`, `web()`, `api()`, `appendToGroup`, `alias`."
+  },
+  {
+   "q": "What is the difference between global and route middleware?",
+   "a": "Global har request par chalta hai, route middleware sirf us route/group par."
+  },
+  {
+   "q": "How do you pass parameters to middleware?",
+   "a": "Route par `->middleware('role:editor,admin')`, aur `handle(Request $request, Closure $next, string ...$roles)`."
+  },
+  {
+   "q": "What is terminable middleware?",
+   "a": "Middleware jisme `terminate()` response bhejne ke baad chalta hai."
+  },
+  {
+   "q": "How do you test middleware?",
+   "a": "`actingAs` ke saath requests bhejke blocked aur allowed cases check karte hain, aur zarurat par `withoutMiddleware`."
+  }
+ ]
+}

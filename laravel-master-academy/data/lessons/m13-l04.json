@@ -1,0 +1,207 @@
+{
+ "id": "m13-l04",
+ "title": "Middleware Parameters aur Real-world Middleware",
+ "minutes": 45,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Middleware ko parameters dena (`role:editor,admin`)",
+  "Role-check middleware likhna",
+  "API key check middleware banana (safe comparison ke saath)",
+  "Locale switcher aur JSON-only API middleware jaanna",
+  "IP allowlist middleware dekhna"
+ ],
+ "prerequisites": [
+  "Middleware Register karna (m13-l03)",
+  "Authorization (Module 12)"
+ ],
+ "sections": [
+  {
+   "heading": "Parameters wale middleware",
+   "body": "Middleware ko extra values chahiye ho to `handle` mein `$next` ke baad extra arguments lete hain. Route par `naam:value1,value2` se dete hain.",
+   "code": [
+    {
+     "file": "app/Http/Middleware/EnsureUserHasRole.php",
+     "lang": "php",
+     "code": "public function handle(Request $request, Closure $next, string ...$roles): Response\n{\n    $user = $request->user();\n\n    if (! $user || ! in_array($user->role->value, $roles, true)) {\n        abort(403, 'Is kaam ke liye ijaazat nahi hai.');\n    }\n\n    return $next($request);\n}\n",
+     "editable": true
+    },
+    {
+     "file": "bootstrap/app.php",
+     "lang": "php",
+     "code": "$middleware->alias([\n    'role' => \\App\\Http\\Middleware\\EnsureUserHasRole::class,\n]);\n"
+    },
+    {
+     "file": "routes/web.php",
+     "lang": "php",
+     "code": "Route::get('/reports', [ReportController::class, 'index'])\n    ->middleware(['auth', 'role:editor,admin']);\n\nRoute::delete('/products/{product}', [ProductController::class, 'destroy'])\n    ->middleware(['auth', 'role:admin']);\n"
+    }
+   ],
+   "explain": [
+    "`role:editor,admin` – `handle` ko `$roles = ['editor', 'admin']` milta hai (`string ...$roles`).",
+    "`$user->role->value` – Enum cast (Module 12) se string value.",
+    "Policies model-based rules ke liye behtar hain. Aise simple role gates ke liye ye middleware aasan hai."
+   ]
+  },
+  {
+   "heading": "Real-world example: Partner API key",
+   "body": "Kisi partner ko hum ek API key dete hain. Har request mein header `X-API-KEY` bheja jaata hai. Middleware check karega:",
+   "code": [
+    {
+     "file": "app/Http/Middleware/EnsureApiKeyIsValid.php",
+     "lang": "php",
+     "code": "public function handle(Request $request, Closure $next): Response\n{\n    $key = (string) $request->header('X-API-KEY');\n\n    if (! hash_equals((string) config('services.partner.key'), $key)) {\n        return response()->json(['message' => 'Invalid API key'], 401);\n    }\n\n    return $next($request);\n}\n",
+     "editable": true
+    },
+    {
+     "file": "config/services.php",
+     "lang": "php",
+     "code": "return [\n    'partner' => [\n        'key' => env('PARTNER_API_KEY'),\n    ],\n];\n"
+    }
+   ],
+   "explain": [
+    "`hash_equals()` timing attacks se bachata hai, normal `===` ki jagah isse secrets compare karo.",
+    "Key `.env` se aati hai, code mein hardcode mat karo.",
+    "Yeh simple kaam ke liye hai. User-based API authentication ke liye Sanctum (Module 16) use hoga."
+   ]
+  },
+  {
+   "heading": "Aur kuch aam middleware",
+   "body": "Chhote par kaam ke middleware:",
+   "code": [
+    {
+     "file": "SetLocale.php",
+     "lang": "php",
+     "code": "public function handle(Request $request, Closure $next): Response\n{\n    $locale = $request->session()->get('locale', config('app.locale'));\n\n    if (in_array($locale, ['en', 'hi'], true)) {\n        app()->setLocale($locale);\n    }\n\n    return $next($request);\n}\n"
+    },
+    {
+     "file": "ForceJson.php (api group ke liye)",
+     "lang": "php",
+     "code": "public function handle(Request $request, Closure $next): Response\n{\n    $request->headers->set('Accept', 'application/json');\n\n    return $next($request);\n}\n"
+    },
+    {
+     "file": "AdminIpOnly.php",
+     "lang": "php",
+     "code": "public function handle(Request $request, Closure $next): Response\n{\n    abort_unless(in_array($request->ip(), config('app.admin_ips', []), true), 403);\n\n    return $next($request);\n}\n"
+    }
+   ],
+   "explain": [
+    "`SetLocale` – user ki chuni hui bhasha session se leke app ki locale set karta hai.",
+    "`ForceJson` – API par errors hamesha JSON mein dilane ke liye.",
+    "`AdminIpOnly` – admin panel sirf kuch IPs se. Proxy ke peeche `$request->ip()` ke liye trusted proxies sahi set hone chahiye (lesson 05)."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Parameters aur patterns: Laravel 11, 12 aur 13",
+  "intro": "Middleware parameters aur in patterns ka syntax teeno versions mein same hai.",
+  "items": {
+   "11": "`handle(Request $request, Closure $next, string ...$roles)` aur `->middleware('role:a,b')`.",
+   "12": "Same as 11.",
+   "13": "Same as 11."
+  }
+ },
+ "errors": [
+  {
+   "error": "Too few arguments to function handle(), 2 passed (ya role parameter nahi mil raha)",
+   "cause": "Route par parameter nahi diya (`role` ki jagah `role:admin`).",
+   "fix": "Route par `->middleware('role:admin')` likho."
+  },
+  {
+   "error": "API key hamesha invalid",
+   "cause": "`.env` mein `PARTNER_API_KEY` set nahi ya `config:cache` purana hai.",
+   "fix": "`.env` mein key set karo aur `php artisan config:clear`."
+  },
+  {
+   "error": "Admin IP check sab ko block kar raha hai",
+   "cause": "Proxy/load balancer ke peeche IP galat aa raha hai.",
+   "fix": "Trusted proxies sahi set karo (lesson 05) ya `X-Forwarded-For` ke hisaab se config."
+  }
+ ],
+ "debug": {
+  "body": "Middleware ko parameters ke saath test karne ke liye route se curl/browser se try karo aur log dekho.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "curl -i -H \"X-API-KEY: wrong\" http://localhost:8000/api/partner-data\ncurl -i -H \"X-API-KEY: $PARTNER_API_KEY\" http://localhost:8000/api/partner-data"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Real middleware banao:",
+  "tasks": [
+   "`role:editor,admin` middleware banao aur alias do",
+   "`EnsureApiKeyIsValid` banao (`hash_equals`) aur `.env` se key lo",
+   "`SetLocale` banao jo session ki `locale` use kare",
+   "`ForceJson` ko `api` group ke `prepend` mein lagao"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "`role:editor,admin` mein parameters `handle` ko kaise milte hain?",
+   "options": [
+    "Array ki tarah `$roles` (`string ...$roles`)",
+    "Query string",
+    "Session",
+    "Config"
+   ],
+   "answer": 0,
+   "why": "Comma-separated values alag arguments ban jaati hain."
+  },
+  {
+   "q": "Secret compare karne ke liye kya better hai?",
+   "options": [
+    "==",
+    "`hash_equals()`",
+    "strcmp",
+    "in_array"
+   ],
+   "answer": 1,
+   "why": "`hash_equals` timing attacks se bachata hai."
+  },
+  {
+   "q": "API key kahan rakhni chahiye?",
+   "options": [
+    "Code mein hardcode",
+    "`.env` aur config mein",
+    "Git mein",
+    "JavaScript mein"
+   ],
+   "answer": 1,
+   "why": "`.env` se, config ke through."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Middleware ko parameters kaise dete hain?",
+   "a": "Route par `->middleware('role:editor,admin')` aur `handle(Request $request, Closure $next, string ...$roles)`."
+  },
+  {
+   "q": "Role middleware aur Policy mein kab kya?",
+   "a": "Simple 'is role ko ijaazat hai' ke liye middleware. Model-specific rules (owner, state) ke liye Policy."
+  },
+  {
+   "q": "API key middleware mein `hash_equals` kyun?",
+   "a": "Timing attacks se bachne ke liye, jahan string comparison ka time secret ke baare mein hint de sakta hai."
+  },
+  {
+   "q": "ForceJson middleware ka fayda?",
+   "a": "API par errors aur validation hamesha JSON mein aate hain, HTML redirect nahi."
+  },
+  {
+   "q": "`SetLocale` middleware kya karta hai?",
+   "a": "Session ya request se user ki bhasha leke `app()->setLocale()` karta hai."
+  }
+ ],
+ "summary": [
+  "Parameters: `role:a,b` aur `string ...$roles`.",
+  "Role middleware simple hai, complex rules ke liye Policy.",
+  "API key: `.env` se, `hash_equals` se compare.",
+  "`SetLocale`, `ForceJson`, IP allowlist common patterns hain.",
+  "Proxy ke peeche IP ke liye trusted proxies zaroori."
+ ]
+}

@@ -1,0 +1,221 @@
+{
+ "id": "m12-l04",
+ "title": "Roles aur Permissions: Design aur Implementation",
+ "minutes": 45,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Simple role column aur Enum cast se roles banana",
+  "Roles/permissions ke database design (`roles`, `permissions`, pivots) samajhna",
+  "`hasRole`, `hasPermission` helpers likhna",
+  "`Gate::before` se permission-based check lagana",
+  "Package (jaise spatie) kab chunna jaanna"
+ ],
+ "prerequisites": [
+  "Controllers, Routes aur Blade mein Authorization (m12-l03)",
+  "Many to Many (m08-l02)",
+  "Enums (m07-l05)"
+ ],
+ "sections": [
+  {
+   "heading": "Sabse simple: role column",
+   "body": "Chhote apps mein har user ka ek role kaafi hota hai: `admin`, `editor`, `viewer`. `users.role` string column aur ek Enum cast.",
+   "code": [
+    {
+     "file": "app/Enums/UserRole.php",
+     "lang": "php",
+     "code": "<?php\n\nnamespace App\\Enums;\n\nenum UserRole: string\n{\n    case Admin = 'admin';\n    case Editor = 'editor';\n    case Viewer = 'viewer';\n}\n"
+    },
+    {
+     "file": "migration",
+     "lang": "php",
+     "code": "$table->string('role')->default('viewer');"
+    },
+    {
+     "file": "app/Models/User.php",
+     "lang": "php",
+     "code": "use App\\Enums\\UserRole;\n\nprotected function casts(): array\n{\n    return [\n        'email_verified_at' => 'datetime',\n        'password' => 'hashed',\n        'role' => UserRole::class,\n    ];\n}\n\npublic function isAdmin(): bool\n{\n    return $this->role === UserRole::Admin;\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "Enum cast se typos nahi hote (`UserRole::Admin`).",
+    "`isAdmin()` helper policies aur Blade mein padhne mein saaf rakhta hai.",
+    "Role column mass assignment se kabhi mat do: `role` ko `$fillable` mein mat rakho, warna user khud admin ban sakta hai."
+   ],
+   "callout": {
+    "kind": "warn",
+    "text": "Kabhi `User::create($request->all())` mat likho. Agar `role` fillable hai to user form mein `role=admin` bhej kar admin ban jayega."
+   }
+  },
+  {
+   "heading": "Real-world example: Roles + Permissions tables",
+   "body": "Jab ek user ke kai roles ho sakte hain aur har role ki alag permissions, to chaar tables: `roles`, `permissions`, `role_user`, `permission_role`.",
+   "code": [
+    {
+     "file": "migrations (chhota roop)",
+     "lang": "php",
+     "code": "Schema::create('roles', function (Blueprint $table) {\n    $table->id(); $table->string('name')->unique(); $table->timestamps();\n});\nSchema::create('permissions', function (Blueprint $table) {\n    $table->id(); $table->string('name')->unique(); $table->timestamps();\n});\nSchema::create('role_user', function (Blueprint $table) {\n    $table->foreignId('role_id')->constrained()->cascadeOnDelete();\n    $table->foreignId('user_id')->constrained()->cascadeOnDelete();\n    $table->primary(['role_id', 'user_id']);\n});\nSchema::create('permission_role', function (Blueprint $table) {\n    $table->foreignId('permission_id')->constrained()->cascadeOnDelete();\n    $table->foreignId('role_id')->constrained()->cascadeOnDelete();\n    $table->primary(['permission_id', 'role_id']);\n});\n"
+    },
+    {
+     "file": "app/Models/User.php",
+     "lang": "php",
+     "code": "public function roles(): BelongsToMany\n{\n    return $this->belongsToMany(Role::class);\n}\n\npublic function hasRole(string $role): bool\n{\n    return $this->roles->contains('name', $role);\n}\n\npublic function hasPermission(string $permission): bool\n{\n    return $this->roles->loadMissing('permissions')\n        ->flatMap->permissions\n        ->contains('name', $permission);\n}\n",
+     "editable": true
+    },
+    {
+     "file": "app/Models/Role.php",
+     "lang": "php",
+     "code": "public function permissions(): BelongsToMany\n{\n    return $this->belongsToMany(Permission::class);\n}\n"
+    }
+   ],
+   "explain": [
+    "Pivot table naam alphabetical singular: `role_user`, `permission_role`.",
+    "`hasPermission` roles ke permissions ko flatten karke naam dhundta hai. `loadMissing` se N+1 kam hota hai.",
+    "Seeders mein roles aur permissions (jaise `products.create`, `products.delete`) bana lo."
+   ]
+  },
+  {
+   "heading": "Gate::before se permission-based check",
+   "body": "Har permission ke liye alag gate define karne ki jagah ek `before` callback: user ke paas us naam ki permission ho to `true`, warna `null` taaki policies/gates chalein.",
+   "code": [
+    {
+     "file": "AppServiceProvider::boot()",
+     "lang": "php",
+     "code": "use App\\Models\\User;\nuse Illuminate\\Support\\Facades\\Gate;\n\nGate::before(function (User $user, string $ability) {\n    if ($user->hasRole('admin')) {\n        return true;\n    }\n\n    return $user->hasPermission($ability) ? true : null;\n});\n",
+     "editable": true
+    },
+    {
+     "file": "use karna",
+     "lang": "php",
+     "code": "Gate::authorize('products.delete');       // permission ka naam hi ability hai\n"
+    }
+   ],
+   "explain": [
+    "`products.delete` jaise naam permissions table mein rakho aur wahi ability ke roop mein check karo.",
+    "`null` return karne se policy methods (jaise owner check) bhi kaam karte rahte hain.",
+    "Har request mein roles load hote hain, isliye bade apps mein caching sochni padti hai."
+   ]
+  },
+  {
+   "heading": "Package kab chunein?",
+   "body": "Agar teams, guards, cache, wildcard permissions, UI chahiye to khud banane ki jagah ek tested package (jaise **spatie/laravel-permission**) behtar hai. Usme `HasRoles` trait, `assignRole()`, `givePermissionTo()` jaise methods milte hain. Package ko apne Laravel version ke saath compatible check karna na bhoolo (uska README dekho).",
+   "callout": {
+    "kind": "tip",
+    "text": "Chhote project: role column + Policies. Medium project: roles/permissions tables ya package. Production RBAC mein package se zyada reliable mehnat bachti hai."
+   }
+  }
+ ],
+ "versionDiff": {
+  "heading": "Roles aur permissions: Laravel 11, 12 aur 13",
+  "intro": "Role column, Enum cast, many-to-many aur `Gate::before` teeno versions mein same hain.",
+  "items": {
+   "11": "`casts()` method mein Enum cast. Naye `User` model mein `Authorizable` trait se `can()` milta hai.",
+   "12": "Same as 11.",
+   "13": "Same as 11. Package ki compatibility 13 ke liye alag se check karo."
+  }
+ },
+ "errors": [
+  {
+   "error": "Har user admin ban gaya / koi bhi role badal sakta hai",
+   "cause": "`role` `$fillable` mein hai aur request se aa raha hai.",
+   "fix": "`role` ko `$fillable` se hatao aur sirf admin-only code se badlo."
+  },
+  {
+   "error": "Roles ke liye N+1 queries",
+   "cause": "Har request par `$user->roles` aur `permissions` lazy load ho rahe hain.",
+   "fix": "`$user->loadMissing('roles.permissions')` ya eager loading/caching."
+  },
+  {
+   "error": "Permission-based check chal hi nahi raha",
+   "cause": "`Gate::before` `boot()` mein define nahi hua ya ability ka naam permission ke naam se alag hai.",
+   "fix": "`boot()` mein define karo aur naam exactly milao (`products.delete`)."
+  }
+ ],
+ "debug": {
+  "body": "User ke roles aur permissions Tinker mein dekho.",
+  "code": [
+   {
+    "file": "Tinker",
+    "lang": "php",
+    "code": "$u = App\\Models\\User::with('roles.permissions')->first();\n$u->roles->pluck('name');\n$u->hasPermission('products.delete');\n"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Roles banao:",
+  "tasks": [
+   "`UserRole` Enum aur `users.role` column banao, `isAdmin()` likho",
+   "`role` ko `$fillable` se bahar rakho",
+   "Roles/permissions tables aur pivots banao",
+   "`Gate::before` mein `hasPermission($ability)` check lagao"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "`role` ko `$fillable` mein kyun nahi rakhte?",
+   "options": [
+    "Slow hota hai",
+    "User khud role badal kar admin ban sakta hai",
+    "Index nahi lagta",
+    "Zaroori nahi"
+   ],
+   "answer": 1,
+   "why": "Mass assignment se privilege escalation ho sakta hai."
+  },
+  {
+   "q": "Permission check mein `Gate::before` se `null` return karne ka fayda?",
+   "options": [
+    "Sab deny",
+    "Policies/gates ko chalne deta hai",
+    "Error",
+    "Cache"
+   ],
+   "answer": 1,
+   "why": "`null` fall-through karta hai."
+  },
+  {
+   "q": "Bade/complex RBAC ke liye kya behtar hai?",
+   "options": [
+    "Sab khud likhna",
+    "Tested package (jaise spatie/laravel-permission)",
+    "Sirf Blade",
+    "`.env`"
+   ],
+   "answer": 1,
+   "why": "Teams, cache, wildcard jaise features ke liye package."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Roles aur permissions ka design kaise karte hain?",
+   "a": "`roles`, `permissions`, `role_user`, `permission_role` tables (many-to-many), aur `hasRole`/`hasPermission` helpers."
+  },
+  {
+   "q": "`role` column mass assign kyun nahi karte?",
+   "a": "Warna user form se `role=admin` bhej kar privilege escalation kar sakta hai."
+  },
+  {
+   "q": "Role-based aur permission-based mein farak?",
+   "a": "Role-based mein 'admin hai ya nahi' check hota hai. Permission-based mein 'yeh kaam kar sakta hai ya nahi', zyada flexible."
+  },
+  {
+   "q": "Roles ke N+1 se kaise bachte hain?",
+   "a": "Eager loading (`loadMissing('roles.permissions')`) aur caching."
+  },
+  {
+   "q": "Package kab use karein?",
+   "a": "Jab teams, guards, caching, wildcard permissions jaise features chahiye aur khud banana mehnga ho."
+  }
+ ],
+ "summary": [
+  "Simple apps: `users.role` + Enum cast.",
+  "`role` kabhi fillable nahi.",
+  "Complex: roles, permissions aur do pivot tables.",
+  "`Gate::before` se permission-based check, `null` se fall-through.",
+  "Bade RBAC ke liye tested package."
+ ]
+}

@@ -1,0 +1,207 @@
+{
+ "id": "m12-l01",
+ "title": "Authorization Concepts aur Gates",
+ "minutes": 35,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Gates aur Policies ka farak samajhna",
+  "`Gate::define()` se ability banana",
+  "`allows`, `denies`, `authorize`, `can` use karna",
+  "`Gate::before` se super-admin rule lagana",
+  "Gate kab chunna aur Policy kab, yeh jaanna"
+ ],
+ "prerequisites": [
+  "Authentication (Module 11)",
+  "Service Providers (m03-l04)"
+ ],
+ "sections": [
+  {
+   "heading": "Authorization kya hai?",
+   "body": "Login ho gaya (authentication), ab sawaal hai: *yeh user yeh kaam kar sakta hai ya nahi?* Jaise: kya normal user admin panel khol sakta hai? Kya user doosre ka product delete kar sakta hai? Laravel mein iske do tareeke hain: **Gates** aur **Policies**.\n\nDocs ki tulna: **Gates routes jaise hain** (chhote, closure wale), **Policies controllers jaise** (ek model ke saare rules ek class mein).",
+   "callout": {
+    "kind": "tip",
+    "text": "Rule of thumb: model ke bina wale kaam (admin panel, settings) ke liye Gate. Kisi record par kaam (post edit, product delete) ke liye Policy."
+   }
+  },
+  {
+   "heading": "Real-world example: Gate banana",
+   "body": "Gates `AppServiceProvider::boot()` mein define karte hain. Closure ko pehla argument logged-in user apne aap milta hai.",
+   "code": [
+    {
+     "file": "app/Providers/AppServiceProvider.php",
+     "lang": "php",
+     "code": "use App\\Models\\User;\nuse Illuminate\\Support\\Facades\\Gate;\n\npublic function boot(): void\n{\n    Gate::define('access-admin', function (User $user) {\n        return $user->is_admin;\n    });\n\n    Gate::define('update-post', function (User $user, Post $post) {\n        return $user->id === $post->user_id;\n    });\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`Gate::define('naam', closure)` – ability ka naam aur check.",
+    "Closure `true` de to allowed, `false` de to denied.",
+    "Pehla parameter hamesha `User`, baaki parameters tum pass karte ho (jaise `$post`).",
+    "Is example ke liye `users` table mein `is_admin` boolean column chahiye (migration banao)."
+   ]
+  },
+  {
+   "heading": "Gate use karna",
+   "body": "Teen tareeke: boolean jaanna, exception se rokna, ya Blade mein dikhana/chhupana.",
+   "code": [
+    {
+     "file": "controller ya route",
+     "lang": "php",
+     "code": "use Illuminate\\Support\\Facades\\Gate;\n\nif (Gate::allows('update-post', $post)) {\n    // allowed\n}\n\nif (Gate::denies('update-post', $post)) {\n    abort(403);\n}\n\n// Seedha exception: allowed nahi to 403 response\nGate::authorize('update-post', $post);\n\n// Doosre user ke liye check\nGate::forUser($otherUser)->allows('update-post', $post);\n\n// Model ke bina ability\nGate::authorize('access-admin');\n",
+     "editable": true
+    },
+    {
+     "file": "Blade",
+     "lang": "html",
+     "code": "@can('access-admin')\n    <a href=\"/admin\">Admin panel</a>\n@endcan\n"
+    }
+   ],
+   "explain": [
+    "`allows` / `denies` – true/false deta hain.",
+    "`Gate::authorize()` allowed na ho to `AuthorizationException` throw karta hai jo **403** response banta hai.",
+    "`@can('naam')` Blade mein ability ke hisaab se hissa dikhata hai."
+   ]
+  },
+  {
+   "heading": "Gate::before: super admin",
+   "body": "Agar admin ko sab kuch allowed hona chahiye, to har gate mein `is_admin` check likhne ki jagah ek `before` callback lagao. `true` mile to baaki checks skip. `null` return karo to normal checks chalte hain.",
+   "code": [
+    {
+     "file": "AppServiceProvider::boot()",
+     "lang": "php",
+     "code": "Gate::before(function (User $user, string $ability) {\n    if ($user->is_admin) {\n        return true;\n    }\n\n    return null;   // baaki gates/policies check karein\n});\n",
+     "editable": true
+    }
+   ],
+   "callout": {
+    "kind": "warn",
+    "text": "`before` se `false` return mat karo agar sirf null chahiye. `false` return karne par us user ke liye har ability block ho jaati hai."
+   }
+  },
+  {
+   "heading": "Inline authorization",
+   "body": "Chhote ek-jagah ke checks ke liye gate define kiye bina:",
+   "code": [
+    {
+     "file": "controller",
+     "lang": "php",
+     "code": "Gate::allowIf(fn (User $user) => $user->is_admin);\n\nGate::denyIf(fn (User $user) => $user->banned);\n"
+    }
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Gates: Laravel 11, 12 aur 13",
+  "intro": "`Gate::define`, `allows`, `authorize`, `@can` teeno versions mein same hain.",
+  "items": {
+   "11": "Gates `AppServiceProvider::boot()` mein define hote hain. Base `Controller` mein `$this->authorize()` nahi hota, `Gate::authorize()` use karo.",
+   "12": "Same as 11.",
+   "13": "Same. 13 ke skeleton mein bhi base controller khali hai, isliye `Gate::authorize()` (ya `AuthorizesRequests` trait khud jodo)."
+  }
+ },
+ "errors": [
+  {
+   "error": "403 THIS ACTION IS UNAUTHORIZED.",
+   "cause": "`Gate::authorize()` ya `authorize()` ne ability allowed nahi maani.",
+   "fix": "Check karo gate/policy `true` de raha hai ya nahi, aur logged-in user sahi hai."
+  },
+  {
+   "error": "Call to undefined method App\\Http\\Controllers\\X::authorize()",
+   "cause": "Laravel 11+ ke base controller mein `authorize()` method nahi hai.",
+   "fix": "`Gate::authorize('ability', $model)` use karo ya controller mein `AuthorizesRequests` trait jodo."
+  },
+  {
+   "error": "Gate define kiya par asar nahi dikh raha",
+   "cause": "`boot()` mein define nahi kiya ya naam galat hai.",
+   "fix": "`AppServiceProvider::boot()` mein define karo aur ability ka naam exactly milao."
+  }
+ ],
+ "debug": {
+  "body": "Tinker mein user ke liye gate check karo.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan tinker\n>>> $u = App\\Models\\User::first();\n>>> Gate::forUser($u)->allows('access-admin');"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Pehle gates banao:",
+  "tasks": [
+   "`users` mein `is_admin` boolean column jodo",
+   "`access-admin` gate banao aur ek route par `Gate::authorize('access-admin')` lagao",
+   "`Gate::before` se admin ko super-user banao",
+   "Navbar mein `@can('access-admin')` se Admin link dikhao"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Gates aur Policies mein sahi pairing kaun si hai?",
+   "options": [
+    "Gates = models, Policies = routes",
+    "Gates = routes jaise (closures), Policies = controllers jaise (model ke rules)",
+    "Dono same",
+    "Koi relation nahi"
+   ],
+   "answer": 1,
+   "why": "Docs ki tulna: gates routes jaise, policies controllers jaise."
+  },
+  {
+   "q": "`Gate::authorize()` allowed na ho to kya hota hai?",
+   "options": [
+    "false deta hai",
+    "Exception, jo 403 banta hai",
+    "Redirect",
+    "Kuch nahi"
+   ],
+   "answer": 1,
+   "why": "`AuthorizationException` -> 403."
+  },
+  {
+   "q": "`Gate::before` closure se kya return karte hain taaki baaki checks chalein?",
+   "options": [
+    "true",
+    "false",
+    "null",
+    "0"
+   ],
+   "answer": 2,
+   "why": "`null` se baaki gates/policies check hote hain."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Gate aur Policy mein farak?",
+   "a": "Gate closure-based aur model se jude nahi kaam ke liye. Policy ek class jo ek model/resource ke rules group karti hai."
+  },
+  {
+   "q": "Authorization fail hone par kya hota hai?",
+   "a": "`AuthorizationException` throw hota hai jo 403 response banta hai."
+  },
+  {
+   "q": "`Gate::before` kya hai?",
+   "a": "Callback jo har ability check se pehle chalta hai, jaise super-admin ke liye `true` return karna."
+  },
+  {
+   "q": "Gate kahan define karte hain?",
+   "a": "`AppServiceProvider::boot()` mein `Gate::define()` se."
+  },
+  {
+   "q": "`@can` directive kya karta hai?",
+   "a": "Blade mein user ki ability ke hisaab se hissa dikhata hai."
+  }
+ ],
+ "summary": [
+  "Gates closure-based, policies model-based.",
+  "`Gate::define()` `boot()` mein.",
+  "`allows`, `denies`, `authorize` (403), `forUser`.",
+  "`Gate::before` super-admin ke liye (`null` se fall-through).",
+  "Blade mein `@can`."
+ ]
+}

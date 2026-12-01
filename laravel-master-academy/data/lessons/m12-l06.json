@@ -1,0 +1,200 @@
+{
+ "id": "m12-l06",
+ "title": "Mini Project: Role-based Products Admin",
+ "minutes": 50,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Role Enum, policy, routes aur Blade ko ek project mein jodna",
+  "Admin, editor aur viewer ke rules lagana",
+  "Authorization ke tests likhna"
+ ],
+ "prerequisites": [
+  "403 vs 404, API Authorization aur Testing (m12-l05)",
+  "CRUD Operations (Module 09)"
+ ],
+ "sections": [
+  {
+   "heading": "Project ke rules",
+   "body": "Products manager (Module 09) mein roles lagayenge:\n\n- **viewer**: products dekh sakta hai.\n- **editor**: naya product bana sakta hai aur sirf **apna** product edit kar sakta hai.\n- **admin**: sab kuch (edit, delete, kisi ka bhi product).\n- Delete sirf admin."
+  },
+  {
+   "heading": "Schema aur roles",
+   "body": "`products` mein `user_id` aur `users` mein `role`:",
+   "code": [
+    {
+     "file": "migrations",
+     "lang": "php",
+     "code": "// products: owner\n$table->foreignId('user_id')->constrained()->cascadeOnDelete();\n\n// users: role (default viewer)\n$table->string('role')->default('viewer');\n"
+    },
+    {
+     "file": "app/Models/Product.php",
+     "lang": "php",
+     "code": "protected $fillable = ['category_id', 'name', 'sku', 'description', 'price', 'stock', 'is_active'];\n// user_id aur role kabhi fillable nahi: controller se set karo\n\npublic function user(): BelongsTo\n{\n    return $this->belongsTo(User::class);\n}\n"
+    }
+   ]
+  },
+  {
+   "heading": "Policy",
+   "body": "Pichhle lessons ki policy, Enum role ke saath:",
+   "code": [
+    {
+     "file": "app/Policies/ProductPolicy.php",
+     "lang": "php",
+     "code": "use App\\Enums\\UserRole;\n\npublic function before(User $user, string $ability): ?bool\n{\n    return $user->role === UserRole::Admin ? true : null;\n}\n\npublic function viewAny(User $user): bool { return true; }\npublic function view(User $user, Product $product): bool { return true; }\n\npublic function create(User $user): bool\n{\n    return $user->role === UserRole::Editor;     // admin before() se\n}\n\npublic function update(User $user, Product $product): Response\n{\n    return $user->role === UserRole::Editor && $user->id === $product->user_id\n        ? Response::allow()\n        : Response::deny('Tum sirf apna product edit kar sakte ho.');\n}\n\npublic function delete(User $user, Product $product): bool\n{\n    return false;   // sirf admin\n}\n",
+     "editable": true
+    }
+   ]
+  },
+  {
+   "heading": "Controller aur Blade",
+   "body": "Owner ko `store` mein set karo (form se nahi!), aur buttons `@can` se dikhao.",
+   "code": [
+    {
+     "file": "ProductController.php",
+     "lang": "php",
+     "code": "public function store(StoreProductRequest $request)\n{\n    Gate::authorize('create', Product::class);\n\n    $product = $request->user()->products()->create($request->validated());\n\n    return redirect()->route('products.show', $product)\n        ->with('success', 'Product ban gaya.');\n}\n\npublic function destroy(Product $product)\n{\n    Gate::authorize('delete', $product);\n    $product->delete();\n\n    return redirect()->route('products.index')->with('success', 'Delete ho gaya.');\n}\n",
+     "editable": true
+    },
+    {
+     "file": "products/show.blade.php",
+     "lang": "html",
+     "code": "@can('update', $product)\n    <a href=\"{{ route('products.edit', $product) }}\">Edit</a>\n@endcan\n\n@can('delete', $product)\n    <form method=\"POST\" action=\"{{ route('products.destroy', $product) }}\">\n        @csrf @method('DELETE')\n        <button type=\"submit\">Delete</button>\n    </form>\n@endcan\n"
+    },
+    {
+     "file": "routes/web.php",
+     "lang": "php",
+     "code": "Route::middleware('auth')->group(function () {\n    Route::resource('products', ProductController::class);\n});\n"
+    }
+   ],
+   "explain": [
+    "`user_id` form se kabhi nahi aata: `$request->user()->products()->create(...)` use set karta hai.",
+    "Har method mein `Gate::authorize()` aur Blade mein `@can` dono."
+   ]
+  },
+  {
+   "heading": "Tests",
+   "body": "Har role ke liye allowed aur denied:",
+   "code": [
+    {
+     "file": "tests/Feature/RoleBasedProductsTest.php",
+     "lang": "php",
+     "code": "public function test_admin_can_delete_any_product(): void\n{\n    $admin = User::factory()->create(['role' => UserRole::Admin]);\n    $product = Product::factory()->create();\n\n    $this->actingAs($admin)->delete(\"/products/{$product->id}\")->assertRedirect();\n    $this->assertDatabaseMissing('products', ['id' => $product->id]);\n}\n\npublic function test_editor_cannot_edit_others_product(): void\n{\n    $editor = User::factory()->create(['role' => UserRole::Editor]);\n    $product = Product::factory()->create();   // kisi aur ka\n\n    $this->actingAs($editor)->get(\"/products/{$product->id}/edit\")->assertForbidden();\n}\n\npublic function test_viewer_cannot_create(): void\n{\n    $viewer = User::factory()->create(['role' => UserRole::Viewer]);\n\n    $this->actingAs($viewer)->get('/products/create')->assertForbidden();\n}\n",
+     "editable": true
+    }
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Mini project: Laravel 11, 12 aur 13",
+  "intro": "Poora project teeno versions mein same chalta hai.",
+  "items": {
+   "11": "Policy auto-discovery, `Gate::authorize()`, `@can`, `actingAs` sab available hain.",
+   "12": "Same as 11.",
+   "13": "Same as 11. Model par `#[UsePolicy]` aur controller par `#[Authorize]` optional hain."
+  }
+ },
+ "errors": [
+  {
+   "error": "Editor ka naya product kisi aur ke naam se save ho raha hai",
+   "cause": "`user_id` form se aa rahi hai ya set nahi hui.",
+   "fix": "`$request->user()->products()->create($data)` use karo aur `user_id` ko fillable se bahar rakho."
+  },
+  {
+   "error": "Admin bhi delete nahi kar pa raha",
+   "cause": "`before()` policy mein nahi hai ya role Enum se compare galat hai.",
+   "fix": "`$user->role === UserRole::Admin` check karo (Enum cast ke saath)."
+  },
+  {
+   "error": "Tests mein 403 ki jagah login redirect",
+   "cause": "`actingAs` nahi lagaya.",
+   "fix": "Har authorization test mein `actingAs($user)`."
+  }
+ ],
+ "debug": {
+  "body": "Har role ka behaviour Tinker se aur tests se verify karo.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan test --filter=RoleBasedProductsTest\nphp artisan tinker\n>>> User::where('role','editor')->first()->can('create', Product::class)"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Poora role-based admin banao:",
+  "tasks": [
+   "Migrations: `products.user_id` aur `users.role`",
+   "`ProductPolicy` mein admin (before), editor (create, own update), viewer rules",
+   "Controller mein `Gate::authorize()` aur `store` mein owner set",
+   "Teeno roles ke allowed/denied tests likho aur `php artisan test` chalao"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Product ka owner (`user_id`) kaise set karna chahiye?",
+   "options": [
+    "Form se",
+    "`$request->user()->products()->create(...)` se",
+    "URL se",
+    "Cookie se"
+   ],
+   "answer": 1,
+   "why": "Form se aaya `user_id` bharose ke laayak nahi, relationship se set karo."
+  },
+  {
+   "q": "Admin ko policy mein sab allow kaise karte hain?",
+   "options": [
+    "Har method mein check",
+    "`before()` se `true`",
+    "Gate hata ke",
+    "`.env`"
+   ],
+   "answer": 1,
+   "why": "Policy `before()` admin ke liye `true` return karta hai."
+  },
+  {
+   "q": "Is project ka asli security rule kya hai?",
+   "options": [
+    "Sirf Blade `@can`",
+    "Server-side authorize (policy) + Blade UX",
+    "Sirf JavaScript",
+    "Kuch nahi"
+   ],
+   "answer": 1,
+   "why": "Server-side authorization zaroori hai."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Role-based products admin ka design samjhao.",
+   "a": "Role Enum, `user_id` ownership, `ProductPolicy` (`before` admin, owner-only update, admin-only delete), `Gate::authorize` controller mein aur `@can` Blade mein."
+  },
+  {
+   "q": "Ownership server par kaise set karte hain?",
+   "a": "`$request->user()->products()->create(...)` se, form se `user_id` kabhi nahi lete."
+  },
+  {
+   "q": "Authorization ke tests mein kya cover karte hain?",
+   "a": "Har role ka allowed aur denied case, `actingAs` ke saath."
+  },
+  {
+   "q": "Admin-only delete kaise implement karte hain?",
+   "a": "`delete` policy method `false` (ya admin check) aur `before()` admin ko `true` deta hai."
+  },
+  {
+   "q": "Blade `@can` aur server authorize mein se kya zaroori hai?",
+   "a": "Dono: Blade UX ke liye, server-side security ke liye (aur wahi asli rukawat hai)."
+  }
+ ],
+ "summary": [
+  "Role Enum + `user_id` ownership.",
+  "`ProductPolicy`: `before` (admin), `create` (editor), `update` (owner), `delete` (admin).",
+  "`Gate::authorize()` controller mein, `@can` Blade mein.",
+  "Owner relationship se set karo, form se nahi.",
+  "Har role ke allowed/denied tests."
+ ]
+}

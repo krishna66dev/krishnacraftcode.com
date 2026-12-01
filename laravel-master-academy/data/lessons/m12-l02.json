@@ -1,0 +1,202 @@
+{
+ "id": "m12-l02",
+ "title": "Policies: Model ke Rules ek Class mein",
+ "minutes": 45,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "`make:policy --model` se policy banana",
+  "Policy methods (`viewAny`, `view`, `create`, `update`, `delete`...) likhna",
+  "`Response::deny()` se message dena",
+  "Policy `before()` se admin ko allow karna",
+  "Policy ko model se jodne ke tareeke (auto-discovery, `Gate::policy`, `#[UsePolicy]`)"
+ ],
+ "prerequisites": [
+  "Authorization Concepts aur Gates (m12-l01)",
+  "Eloquent Models (Module 07)"
+ ],
+ "sections": [
+  {
+   "heading": "Policy kya hai?",
+   "body": "Policy ek class hai jisme ek model ke saare authorization rules hote hain, har action ke liye ek method. `Product` model ke liye `ProductPolicy`.",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan make:policy ProductPolicy --model=Product"
+    }
+   ],
+   "explain": [
+    "Policy `app/Policies/ProductPolicy.php` mein banti hai.",
+    "`--model=Product` se standard methods (`viewAny`, `view`, `create`, `update`, `delete`, `restore`, `forceDelete`) ready mil jaate hain."
+   ]
+  },
+  {
+   "heading": "Real-world example: ProductPolicy",
+   "body": "Rules: sab login users products dekh sakte hain. Editor aur admin naya product bana sakte hain. Product ka owner use edit kar sakta hai. Sirf admin delete kar sakta hai.",
+   "code": [
+    {
+     "file": "app/Policies/ProductPolicy.php",
+     "lang": "php",
+     "code": "<?php\n\nnamespace App\\Policies;\n\nuse App\\Models\\Product;\nuse App\\Models\\User;\nuse Illuminate\\Auth\\Access\\Response;\n\nclass ProductPolicy\n{\n    // Admin ko sab kuch allowed. null = baaki methods check karo.\n    public function before(User $user, string $ability): ?bool\n    {\n        return $user->role === 'admin' ? true : null;\n    }\n\n    public function viewAny(User $user): bool\n    {\n        return true;\n    }\n\n    public function view(User $user, Product $product): bool\n    {\n        return true;\n    }\n\n    public function create(User $user): bool\n    {\n        return in_array($user->role, ['admin', 'editor']);\n    }\n\n    public function update(User $user, Product $product): Response\n    {\n        return $user->id === $product->user_id\n            ? Response::allow()\n            : Response::deny('Yeh product tumhara nahi hai.');\n    }\n\n    public function delete(User $user, Product $product): bool\n    {\n        return false;   // sirf admin (before() se)\n    }\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "Har method ka pehla argument logged-in `User`, doosra us model ka instance (jahan zarurat ho).",
+    "`create` aur `viewAny` mein model nahi hota (naya record abhi hai hi nahi).",
+    "`Response::deny('message')` – 403 ke saath custom message. `Gate::inspect()` se message bina exception ke mil jaata hai.",
+    "`before()` – admin ke liye `true`, warna `null` return karo taaki normal methods chalein."
+   ]
+  },
+  {
+   "heading": "Policy ko model se kaise jodte hain",
+   "body": "Laravel policy ko model ke naam se khud dhundh leta hai: `Product` model aur `app/Policies/ProductPolicy.php` ho to **auto-discovery** kaafi hai. Alag naam/jagah ho to manually jodna padta hai:",
+   "code": [
+    {
+     "file": "Product model ya AppServiceProvider",
+     "lang": "php",
+     "code": "use App\\Policies\\ProductPolicy;\nuse Illuminate\\Support\\Facades\\Gate;\n\n// AppServiceProvider::boot() mein\nGate::policy(Product::class, ProductPolicy::class);\n",
+     "variants": {
+      "11": "use App\\Policies\\ProductPolicy;\nuse Illuminate\\Support\\Facades\\Gate;\n\n// AppServiceProvider::boot() mein\nGate::policy(Product::class, ProductPolicy::class);\n",
+      "12": "use App\\Policies\\ProductPolicy;\nuse Illuminate\\Support\\Facades\\Gate;\n\n// AppServiceProvider::boot() mein\nGate::policy(Product::class, ProductPolicy::class);\n",
+      "13": "use App\\Policies\\ProductPolicy;\nuse Illuminate\\Database\\Eloquent\\Attributes\\UsePolicy;\n\n#[UsePolicy(ProductPolicy::class)]\nclass Product extends Model\n{\n    // ...\n}\n"
+     }
+    }
+   ],
+   "explain": [
+    "Standard naming (`Product` aur `ProductPolicy`, `app/Models` aur `app/Policies`) ho to kuch likhne ki zarurat nahi.",
+    "Laravel 11/12 mein manual mapping `Gate::policy()` se.",
+    "Laravel 13 mein model par `#[UsePolicy(...)]` attribute bhi hai (reports/docs ke hisaab se)."
+   ]
+  },
+  {
+   "heading": "Policy ko test karna (Tinker mein)",
+   "body": "Policy kaam kar rahi hai ya nahi, jaldi dekh lo:",
+   "code": [
+    {
+     "file": "Tinker",
+     "lang": "php",
+     "code": "$user = App\\Models\\User::first();\n$product = App\\Models\\Product::first();\n\n$user->can('update', $product);      // true/false\n$user->can('create', App\\Models\\Product::class);\nGate::forUser($user)->inspect('update', $product)->message();\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "Model-less abilities ke liye (`create`, `viewAny`) class ka naam do: `Product::class`.",
+    "`$user->can(...)` User model ke saath aata hai (`Authorizable` trait)."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Policies: Laravel 11, 12 aur 13",
+  "intro": "Policy methods, `before()` aur `Response` teeno versions mein same hain. Policy ko jodne ka ek naya option 13 mein hai.",
+  "items": {
+   "11": "Auto-discovery (naming conventions) ya `Gate::policy()` se mapping.",
+   "12": "Same as 11.",
+   "13": "Auto-discovery default, `Gate::policy()` ya model par `#[UsePolicy]` attribute (13 ke naye options)."
+  }
+ },
+ "errors": [
+  {
+   "error": "This action is unauthorized. (hamesha 403)",
+   "cause": "Policy mili nahi (naam/jagah convention se alag), ya method `false` de raha hai.",
+   "fix": "Naming check karo (`Product` -> `ProductPolicy`), ya `Gate::policy()` se map karo."
+  },
+  {
+   "error": "Policy method kabhi chal hi nahi raha",
+   "cause": "Method ka naam ability se match nahi karta (jaise `edit` ki jagah `update`).",
+   "fix": "Ability aur method ka naam same rakho: `can('update', ...)` -> `update()`."
+  },
+  {
+   "error": "Create par error: Too few arguments to function update()/create()",
+   "cause": "`create`/`viewAny` ko model ki jagah class naam dena hai.",
+   "fix": "`Gate::authorize('create', Product::class)`."
+  }
+ ],
+ "debug": {
+  "body": "Registered policies Tinker se dekho.",
+  "code": [
+   {
+    "file": "Tinker",
+    "lang": "php",
+    "code": "Gate::getPolicyFor(App\\Models\\Product::class);\n"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Apni policy banao:",
+  "tasks": [
+   "`make:policy ProductPolicy --model=Product` chalao",
+   "`create`, `update` (owner), `delete` (sirf admin) likho",
+   "`before()` mein admin ko `true` do",
+   "Tinker mein `$user->can('update', $product)` check karo"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Policy ka naam model se kaise match hota hai?",
+   "options": [
+    "Random",
+    "`Product` -> `ProductPolicy` (convention)",
+    "`.env` se",
+    "Route se"
+   ],
+   "answer": 1,
+   "why": "Auto-discovery: `Product` model ki policy `ProductPolicy`."
+  },
+  {
+   "q": "Policy `before()` se `null` return karne ka matlab?",
+   "options": [
+    "Deny",
+    "Baaki policy methods check karo",
+    "Allow",
+    "Error"
+   ],
+   "answer": 1,
+   "why": "`null` = fall through to the normal policy methods."
+  },
+  {
+   "q": "`create` ability ke liye kya pass karte hain?",
+   "options": [
+    "Naya model",
+    "Model class: `Product::class`",
+    "Kuch nahi",
+    "User id"
+   ],
+   "answer": 1,
+   "why": "Model abhi nahi hai, isliye class ka naam."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Policy kya hoti hai?",
+   "a": "Ek class jo ek model/resource ke authorization rules ko methods mein group karti hai."
+  },
+  {
+   "q": "Policy method kya parameters leta hai?",
+   "a": "Pehla logged-in user, doosra model instance (agar record par kaam ho)."
+  },
+  {
+   "q": "Policy ko model se kaise jodte hain?",
+   "a": "Auto-discovery (naming), `Gate::policy()`, ya Laravel 13 mein `#[UsePolicy]` attribute."
+  },
+  {
+   "q": "`Response::deny()` ka fayda?",
+   "a": "403 ke saath custom message dena."
+  },
+  {
+   "q": "Policy `before()` kab use karte hain?",
+   "a": "Admin jaise users ko sab kuch allow karne ke liye, `null` se baaki rules chalne dete hain."
+  }
+ ],
+ "summary": [
+  "`make:policy ProductPolicy --model=Product`.",
+  "Methods: `viewAny`, `view`, `create`, `update`, `delete`...",
+  "`before()` admin ke liye, `Response::deny()` message ke liye.",
+  "Auto-discovery ya `Gate::policy()` / `#[UsePolicy]`.",
+  "Tinker mein `$user->can(...)` se test."
+ ]
+}

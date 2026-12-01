@@ -1,0 +1,136 @@
+{
+ "mcq": [
+  {
+   "q": "Gates aur Policies mein sahi pairing kaun si hai?",
+   "options": [
+    "Gates = models",
+    "Gates = routes jaise, Policies = controllers jaise",
+    "Dono same",
+    "Koi relation nahi"
+   ],
+   "answer": 1,
+   "why": "Docs ki tulna."
+  },
+  {
+   "q": "Laravel 11+ controller mein authorize kaise karte hain?",
+   "options": [
+    "$this->authorize() hamesha",
+    "`Gate::authorize()` ya `can` middleware",
+    "Sirf Blade",
+    "`.env`"
+   ],
+   "answer": 1,
+   "why": "Base controller khali hai."
+  },
+  {
+   "q": "Policy `before()` se `null` return karne ka matlab?",
+   "options": [
+    "Deny",
+    "Baaki methods check karo",
+    "Allow",
+    "Error"
+   ],
+   "answer": 1,
+   "why": "`null` fall-through."
+  },
+  {
+   "q": "Record ka wajood chhupane ke liye kya use karte hain?",
+   "options": [
+    "Response::deny()",
+    "Response::denyAsNotFound()",
+    "abort(500)",
+    "redirect"
+   ],
+   "answer": 1,
+   "why": "404 deta hai."
+  },
+  {
+   "q": "`role` ko `$fillable` mein kyun nahi rakhte?",
+   "options": [
+    "Slow",
+    "User khud admin ban sakta hai",
+    "Index",
+    "Zaroori nahi"
+   ],
+   "answer": 1,
+   "why": "Mass assignment se privilege escalation."
+  },
+  {
+   "q": "Authorization test mein kisi user ki taraf se request kaise karte hain?",
+   "options": [
+    "login()",
+    "`actingAs($user)`",
+    "asUser()",
+    "auth()->set()"
+   ],
+   "answer": 1,
+   "why": "`$this->actingAs($user)`."
+  }
+ ],
+ "assignments": [
+  {
+   "title": "Posts ke liye Policy",
+   "level": "Intermediate",
+   "brief": "Post model ke liye owner/admin rules likho.",
+   "tasks": [
+    "`make:policy PostPolicy --model=Post` chalao",
+    "`update` (owner) aur `delete` (sirf admin) likho",
+    "`before()` mein admin ko `true` do",
+    "Controller mein `Gate::authorize()` aur Blade mein `@can` lagao"
+   ],
+   "explain": "`before()` se `null` return karne par normal rules chalte hain.",
+   "solution": [
+    {
+     "file": "app/Policies/PostPolicy.php",
+     "lang": "php",
+     "code": "public function before(User $user, string $ability): ?bool\n{\n    return $user->isAdmin() ? true : null;\n}\n\npublic function update(User $user, Post $post): bool\n{\n    return $user->id === $post->user_id;\n}\n\npublic function delete(User $user, Post $post): bool\n{\n    return false;   // sirf admin\n}\n"
+    }
+   ]
+  },
+  {
+   "title": "Authorization tests",
+   "level": "Intermediate",
+   "brief": "Teen roles ke tests likho.",
+   "tasks": [
+    "Viewer `create` par 403 test",
+    "Editor ka apna product edit 200 aur doosre ka 403 test",
+    "Admin delete ka test",
+    "`php artisan test` chalao"
+   ],
+   "explain": "Har role ka allowed aur denied case test karo.",
+   "solution": [
+    {
+     "file": "test",
+     "lang": "php",
+     "code": "$this->actingAs($viewer)->get('/products/create')->assertForbidden();\n$this->actingAs($admin)->delete(\"/products/{$product->id}\")->assertRedirect();\n"
+    }
+   ]
+  }
+ ],
+ "interview": [
+  {
+   "q": "What is the difference between a Gate and a Policy?",
+   "a": "Gate closure-based aur model se jude nahi kaam ke liye. Policy ek model ke rules ek class mein."
+  },
+  {
+   "q": "How do you authorize an action in a controller?",
+   "a": "`Gate::authorize('update', $model)` ya `can` middleware, aur Laravel 13 mein `#[Authorize]` attribute."
+  },
+  {
+   "q": "What does a policy's before() method do?",
+   "a": "Har method se pehle chalta hai. `true` se sab allow, `null` se normal methods chalte hain."
+  },
+  {
+   "q": "Why check authorization on the server and not just hide buttons?",
+   "a": "Kyunki URL seedha khola ja sakta hai; Blade sirf UX hai."
+  },
+  {
+   "q": "When would you use 404 instead of 403?",
+   "a": "Jab record ka wajood chhupana ho, `Response::denyAsNotFound()`."
+  },
+  {
+   "q": "How do you test authorization?",
+   "a": "`actingAs($user)` se request karke `assertForbidden()` ya `assertOk()` check karte hain."
+  }
+ ]
+}

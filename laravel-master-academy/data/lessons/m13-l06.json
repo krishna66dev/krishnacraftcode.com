@@ -1,0 +1,194 @@
+{
+ "id": "m13-l06",
+ "title": "Terminable Middleware, Testing aur Debugging",
+ "minutes": 35,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "`terminate()` se response ke baad ka kaam karna",
+  "Terminable middleware ka singleton rule jaanna",
+  "Middleware ke feature tests likhna",
+  "Middleware ordering aur debugging ki aam galtiyan jaanna"
+ ],
+ "prerequisites": [
+  "Built-in Middleware aur Security Headers (m13-l05)",
+  "Testing basics (m09-l05, m12-l05)"
+ ],
+ "sections": [
+  {
+   "heading": "Terminable middleware",
+   "body": "Kabhi kuch kaam response browser ko bhejne ke **baad** karna hota hai (jaise analytics ya log likhna), taaki user ko intezaar na karna pade. Iske liye middleware mein `terminate()` method likhte hain.",
+   "code": [
+    {
+     "file": "app/Http/Middleware/TerminatingMiddleware.php",
+     "lang": "php",
+     "code": "<?php\n\nnamespace App\\Http\\Middleware;\n\nuse Closure;\nuse Illuminate\\Http\\Request;\nuse Symfony\\Component\\HttpFoundation\\Response;\n\nclass TerminatingMiddleware\n{\n    public function handle(Request $request, Closure $next): Response\n    {\n        return $next($request);\n    }\n\n    public function terminate(Request $request, Response $response): void\n    {\n        // Response bhej diya gaya, ab yahan kaam\n        logger(\"Done: {$request->path()} -> {$response->getStatusCode()}\");\n    }\n}\n",
+     "editable": true
+    },
+    {
+     "file": "AppServiceProvider::register()",
+     "lang": "php",
+     "code": "use App\\Http\\Middleware\\TerminatingMiddleware;\n\npublic function register(): void\n{\n    $this->app->singleton(TerminatingMiddleware::class);\n}\n"
+    }
+   ],
+   "explain": [
+    "Is middleware ko routes ya global middleware mein register karna zaroori hai (docs ke hisaab se).",
+    "Laravel `terminate()` ke liye middleware ka naya instance banata hai. Agar `handle` aur `terminate` mein same instance chahiye (state share karni ho), to usse `singleton` register karo.",
+    "`terminate()` mein bhari kaam mat karo, wo bhi server ka time leta hai. Bhari kaam ke liye queues (Module 17) behtar hain."
+   ]
+  },
+  {
+   "heading": "Real-world example: Middleware ko test karna",
+   "body": "Feature test se middleware ka behaviour verify karo: inactive user ko rok diya jaata hai ya nahi.",
+   "code": [
+    {
+     "file": "tests/Feature/EnsureUserIsActiveTest.php",
+     "lang": "php",
+     "code": "<?php\n\nnamespace Tests\\Feature;\n\nuse App\\Models\\User;\nuse Illuminate\\Foundation\\Testing\\RefreshDatabase;\nuse Tests\\TestCase;\n\nclass EnsureUserIsActiveTest extends TestCase\n{\n    use RefreshDatabase;\n\n    public function test_inactive_user_is_redirected_to_login(): void\n    {\n        $user = User::factory()->create(['is_active' => false]);\n\n        $this->actingAs($user)\n            ->get('/dashboard')\n            ->assertRedirect(route('login'));\n    }\n\n    public function test_active_user_can_open_dashboard(): void\n    {\n        $user = User::factory()->create(['is_active' => true]);\n\n        $this->actingAs($user)->get('/dashboard')->assertOk();\n    }\n\n    public function test_route_works_without_middleware(): void\n    {\n        $user = User::factory()->create(['is_active' => false]);\n\n        $this->withoutMiddleware(\\App\\Http\\Middleware\\EnsureUserIsActive::class)\n            ->actingAs($user)\n            ->get('/dashboard')\n            ->assertOk();\n    }\n}\n",
+     "editable": true
+    },
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan test --filter=EnsureUserIsActiveTest"
+    }
+   ],
+   "explain": [
+    "Middleware ka asar test karne ke liye route par request bhejo aur response check karo.",
+    "`withoutMiddleware(Class::class)` test mein kisi middleware ko band karta hai, jab tum sirf controller ko test karna chahte ho.",
+    "Har middleware ke liye: rokne wala (blocked) aur jaane dene wala (allowed) dono case test karo."
+   ]
+  },
+  {
+   "heading": "Ordering aur debugging ke pitfalls",
+   "body": "Middleware ki sabse aam galtiyan:\n\n- **Order galat**: `active` middleware `auth` se pehle likha, to `$request->user()` null.\n- **Global mein bhari kaam**: har request (assets, API, health check) par chalta hai.\n- **Redirect loop**: redirect wale route par wahi middleware.\n- **Purana tutorial**: `Kernel.php` dhundhna jo Laravel 11+ mein hai hi nahi.\n- **Cache**: `bootstrap/app.php` badalne ke baad bhi purana behaviour, to `php artisan optimize:clear`.",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan route:list -v\nphp artisan optimize:clear"
+    }
+   ],
+   "callout": {
+    "kind": "tip",
+    "text": "Debug karne ka tareeka: middleware ke andar `logger()` ya `dd($request->user())` lagao, aur `route:list -v` se confirm karo ki sahi order mein lagi hai."
+   }
+  },
+  {
+   "heading": "Middleware module ka checklist",
+   "body": "- Cross-cutting kaam (auth, logging, headers, locale) middleware mein; business logic controller/service mein.\n- Global middleware kam rakho, group/route par lagao.\n- Order theek rakho (`auth` pehle).\n- Parameters wale middleware ke liye alias banao.\n- Har middleware ke blocked aur allowed tests.\n- `terminate()` sirf halke post-response kaam ke liye."
+  }
+ ],
+ "versionDiff": {
+  "heading": "Terminable middleware aur testing: Laravel 11, 12 aur 13",
+  "intro": "`terminate()`, singleton rule aur `withoutMiddleware` testing helper teeno versions mein same hain.",
+  "items": {
+   "11": "`terminate(Request $request, Response $response)` aur singleton registration (docs ke hisaab se).",
+   "12": "Same as 11.",
+   "13": "Same as 11."
+  }
+ },
+ "errors": [
+  {
+   "error": "terminate() kabhi nahi chal raha",
+   "cause": "Middleware route/global stack mein register nahi hua.",
+   "fix": "Middleware ko routes par ya `bootstrap/app.php` mein jodo."
+  },
+  {
+   "error": "handle() aur terminate() mein variable ki value alag aa rahi hai",
+   "cause": "`terminate()` ke liye Laravel naya instance banata hai.",
+   "fix": "`$this->app->singleton(MiddlewareClass::class)` register karo."
+  },
+  {
+   "error": "Test mein middleware ki wajah se request fail ho raha hai (jab controller test karna hai)",
+   "cause": "Middleware beech mein rok raha hai.",
+   "fix": "`$this->withoutMiddleware(Class::class)` ya sahi user/state banao."
+  }
+ ],
+ "debug": {
+  "body": "Middleware ke order aur behaviour ko dekhne ke liye `route:list -v`, log aur tests.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan route:list -v --path=dashboard\ntail -f storage/logs/laravel.log\nphp artisan test --filter=EnsureUserIsActiveTest"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Middleware ko pakka karo:",
+  "tasks": [
+   "`terminate()` wala middleware banao aur `singleton` register karo",
+   "`EnsureUserIsActive` ke blocked aur allowed tests likho",
+   "Ek test mein `withoutMiddleware()` use karo",
+   "Middleware checklist ko apne project par verify karo"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "`terminate()` kab chalta hai?",
+   "options": [
+    "Response bhejne se pehle",
+    "Response browser ko bhejne ke baad",
+    "Request ke saath",
+    "Kabhi nahi"
+   ],
+   "answer": 1,
+   "why": "Response bhej diye jaane ke baad."
+  },
+  {
+   "q": "`handle` aur `terminate` mein same instance ke liye kya karte hain?",
+   "options": [
+    "Kuch nahi",
+    "Middleware ko `singleton` register karte hain",
+    "Static variable",
+    "Cache"
+   ],
+   "answer": 1,
+   "why": "Warna `terminate()` ke liye naya instance banta hai."
+  },
+  {
+   "q": "Test mein kisi middleware ko band karne ke liye?",
+   "options": [
+    "disable()",
+    "`withoutMiddleware(Class::class)`",
+    "remove()",
+    "skip()"
+   ],
+   "answer": 1,
+   "why": "`$this->withoutMiddleware(...)`."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Terminable middleware kya hai?",
+   "a": "Aisa middleware jisme `terminate()` method hota hai jo response browser ko bhejne ke baad chalta hai."
+  },
+  {
+   "q": "`terminate()` mein bhari kaam kyun nahi karte?",
+   "a": "Wo bhi server ka time leta hai. Bhari kaam queues mein bhejna behtar hai."
+  },
+  {
+   "q": "Middleware ko kaise test karte hain?",
+   "a": "Route par `actingAs` ke saath request bhejke blocked aur allowed dono cases check karte hain, aur zarurat par `withoutMiddleware`."
+  },
+  {
+   "q": "Middleware ordering ki aam galti?",
+   "a": "`auth` se pehle user par depend karne wala middleware lagana, jisse `$request->user()` null milta hai."
+  },
+  {
+   "q": "Middleware aur controller mein kya rakhein?",
+   "a": "Cross-cutting kaam middleware mein, business logic controller/service mein."
+  }
+ ],
+ "summary": [
+  "`terminate()` response ke baad chalta hai, halke kaam ke liye.",
+  "Same instance chahiye to `singleton`.",
+  "Har middleware ke blocked aur allowed tests.",
+  "Order aur global overuse se bacho.",
+  "`route:list -v` aur `optimize:clear` debugging ke dost."
+ ]
+}
