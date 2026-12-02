@@ -833,7 +833,68 @@
    "title": "File Upload and Storage",
    "level": "intermediate",
    "icon": "cloud-upload",
-   "lessons": []
+   "lessons": [
+    {
+     "id": "m14-l01",
+     "title": "File Upload Basics: Form, Validation aur store()",
+     "minutes": 45,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m14-l02",
+     "title": "Storage Disks: local, public aur storage:link",
+     "minutes": 45,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m14-l03",
+     "title": "Files ko Database se jodna: Display, Replace aur Delete",
+     "minutes": 40,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m14-l04",
+     "title": "Private Files, Downloads aur Temporary URLs",
+     "minutes": 45,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m14-l05",
+     "title": "Cloud Storage (S3) aur Images ka Resize",
+     "minutes": 40,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m14-l06",
+     "title": "Mini Project: Product Images (Multiple Upload)",
+     "minutes": 50,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    }
+   ]
   },
   {
    "id": "m15",

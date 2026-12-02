@@ -1,0 +1,204 @@
+{
+ "id": "m14-l05",
+ "title": "Cloud Storage (S3) aur Images ka Resize",
+ "minutes": 40,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "S3 disk setup karna (package, `.env`)",
+  "Code ko bina badle disk badalna",
+  "Image resize/thumbnail ka tareeka (package) jaanna",
+  "Bina package ke simple image handling (CSS, lazy loading) jaanna"
+ ],
+ "prerequisites": [
+  "Private Files, Downloads aur Temporary URLs (m14-l04)"
+ ],
+ "sections": [
+  {
+   "heading": "S3 kyun?",
+   "body": "Production mein files server ke disk par rakhna theek nahi: server badalne par files kho jaati hain, aur kai servers par ek hi disk nahi hoti. Cloud storage (Amazon S3 ya uske jaise S3-compatible services) is problem ko hal karta hai. Laravel mein bas disk badalta hai."
+  },
+  {
+   "heading": "S3 setup",
+   "body": "S3 driver ke liye Flysystem ka package chahiye. Phir `.env` mein credentials.",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "composer require league/flysystem-aws-s3-v3 \"^3.0\" --with-all-dependencies"
+    },
+    {
+     "file": ".env",
+     "lang": "ini",
+     "code": "FILESYSTEM_DISK=s3\nAWS_ACCESS_KEY_ID=your-key\nAWS_SECRET_ACCESS_KEY=your-secret\nAWS_DEFAULT_REGION=ap-south-1\nAWS_BUCKET=your-bucket\nAWS_USE_PATH_STYLE_ENDPOINT=false"
+    },
+    {
+     "file": "use karna",
+     "lang": "php",
+     "code": "$path = $request->file('photo')->store('photos', 's3');\n\n$url = Storage::disk('s3')->url($path);                       // public bucket ho to\n$tmp = Storage::disk('s3')->temporaryUrl($path, now()->addMinutes(10)); // private ho to\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "Docs ke hisaab se S3 ke liye `league/flysystem-aws-s3-v3` package chahiye.",
+    "Disk ka naam `s3` dene par ya `FILESYSTEM_DISK=s3` karne par code waise ka waisa chalta hai.",
+    "`ap-south-1` Mumbai region hai. Apne bucket ka region dalo."
+   ],
+   "callout": {
+    "kind": "warn",
+    "text": "Access keys kabhi Git mein commit mat karo (`.env` ignored hai). Production mein least-privilege IAM user/role use karo jise sirf us bucket ka access ho."
+   }
+  },
+  {
+   "heading": "Real-world example: Image thumbnail (package ke saath)",
+   "body": "Bade photo ko seedha dikhane se page dheema hota hai. Upload par ek chhota thumbnail bhi banate hain. Is kaam ke liye aam package **Intervention Image** hai. Apna Laravel/PHP version ke saath uski compatibility package ke docs mein check karo.",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "composer require intervention/image-laravel"
+    },
+    {
+     "file": "controller",
+     "lang": "php",
+     "code": "use Intervention\\Image\\Laravel\\Facades\\Image;\n\n$file = $request->file('photo');\n\n$path = $file->store('photos', 'public');\n\n$thumb = Image::read($file)->cover(300, 300);   // 300x300 crop\n\nStorage::disk('public')->put(\n    'thumbs/'.$file->hashName(),\n    (string) $thumb->toJpeg(80)                 // quality 80\n);\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "Yeh Intervention Image v3 ka style hai (`Image::read`, `cover`, `toJpeg`). Method names package ke version ke hisaab se badal sakte hain, uske docs dekho.",
+    "Original aur thumbnail dono ke path database mein rakho.",
+    "Image processing server ka CPU leti hai. Bahut badi images ho to queue (Module 17) mein bhejo."
+   ]
+  },
+  {
+   "heading": "Bina package ke bhi bahut kuch",
+   "body": "Har kaam ke liye package zaroori nahi:",
+   "code": [
+    {
+     "file": "Blade/CSS",
+     "lang": "html",
+     "code": "<img src=\"{{ $product->image_url }}\" alt=\"{{ $product->name }}\"\n     width=\"300\" height=\"300\" loading=\"lazy\" decoding=\"async\">\n\n<style>\n  .thumb { width: 300px; height: 300px; object-fit: cover; }\n</style>\n"
+    }
+   ],
+   "explain": [
+    "`object-fit: cover` image ko box mein bina bigade fit karta hai.",
+    "`loading=\"lazy\"` image tab load karta hai jab screen ke paas aaye.",
+    "`width`/`height` attributes layout shift rokte hain.",
+    "Bade traffic par CDN ya image service (resize on the fly) behtar hoti hai."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "S3 aur images: Laravel 11, 12 aur 13",
+  "intro": "`s3` disk, `Storage::disk('s3')` aur `temporaryUrl` teeno versions mein same hain. Image package version-compatibility alag se dekho.",
+  "items": {
+   "11": "`league/flysystem-aws-s3-v3` (`^3.0`) package, `.env` ke `AWS_*` keys.",
+   "12": "Same as 11.",
+   "13": "Same as 11. PHP 8.3+ ke saath package versions ki compatibility check karo."
+  }
+ },
+ "errors": [
+  {
+   "error": "Class \"League\\Flysystem\\AwsS3V3\\PortableVisibilityConverter\" not found (ya S3 driver error)",
+   "cause": "S3 ka Flysystem package install nahi hai.",
+   "fix": "`composer require league/flysystem-aws-s3-v3 \"^3.0\" --with-all-dependencies`."
+  },
+  {
+   "error": "Error executing \"PutObject\" ... AccessDenied",
+   "cause": "IAM user ko bucket par write permission nahi, ya bucket/region galat.",
+   "fix": "IAM policy aur `AWS_BUCKET`/`AWS_DEFAULT_REGION` check karo."
+  },
+  {
+   "error": "Image resize par Allowed memory size exhausted",
+   "cause": "Bahut badi image process ho rahi hai.",
+   "fix": "Size limit validate karo aur resize ko queue mein bhejo."
+  }
+ ],
+ "debug": {
+  "body": "S3 connection Tinker se test karo.",
+  "code": [
+   {
+    "file": "Tinker",
+    "lang": "php",
+    "code": "Storage::disk('s3')->put('test.txt', 'hello');\nStorage::disk('s3')->exists('test.txt');\nStorage::disk('s3')->delete('test.txt');\n"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Cloud aur images:",
+  "tasks": [
+   "S3 (ya koi S3-compatible service) ka free test bucket banao aur `.env` bharo",
+   "`store('photos', 's3')` se file save karo aur `temporaryUrl` try karo",
+   "Intervention Image se 300x300 thumbnail banao",
+   "Ek page par `object-fit: cover` aur `loading=\"lazy\"` lagao"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "S3 disk ke liye kaunsa package chahiye?",
+   "options": [
+    "intervention/image",
+    "league/flysystem-aws-s3-v3",
+    "laravel/sanctum",
+    "spatie/laravel-permission"
+   ],
+   "answer": 1,
+   "why": "Flysystem ka S3 adapter."
+  },
+  {
+   "q": "Code ko S3 par shift karne ke liye kya badalna padta hai?",
+   "options": [
+    "Poora code",
+    "Sirf disk (`FILESYSTEM_DISK`/`disk('s3')`) aur `.env`",
+    "Database",
+    "Routes"
+   ],
+   "answer": 1,
+   "why": "Disk abstraction ki wajah se bahut kam badlav."
+  },
+  {
+   "q": "`loading=\"lazy\"` kya karta hai?",
+   "options": [
+    "Image chhoti karta hai",
+    "Image tab load karta hai jab screen ke paas aaye",
+    "Cache karta hai",
+    "Compress karta hai"
+   ],
+   "answer": 1,
+   "why": "Page load tez karta hai."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Production mein local disk ki jagah S3 kyun?",
+   "a": "Servers badalne/scale hone par files na kho, aur sab servers ek hi storage use karein."
+  },
+  {
+   "q": "Laravel mein S3 kaise use karte hain?",
+   "a": "Flysystem S3 package, `.env` mein `AWS_*` keys aur `FILESYSTEM_DISK=s3` ya `Storage::disk('s3')`."
+  },
+  {
+   "q": "Image resize kahan karte hain?",
+   "a": "Upload par package (jaise Intervention Image) se, ya CDN/image service se on-the-fly. Bhari kaam queue mein."
+  },
+  {
+   "q": "S3 credentials ko kaise surakshit rakhte ho?",
+   "a": "`.env` mein (Git mein nahi), least-privilege IAM user/role."
+  },
+  {
+   "q": "Package ke bina image optimization kaise?",
+   "a": "CSS `object-fit`, `loading=\"lazy\"`, sahi width/height aur chhoti files upload karwana."
+  }
+ ],
+ "summary": [
+  "S3 ke liye Flysystem S3 package aur `AWS_*` keys.",
+  "Code disk abstraction se same rehta hai.",
+  "Thumbnails package (Intervention) ya CDN se.",
+  "Credentials Git mein nahi, IAM least privilege.",
+  "Bina package: `object-fit`, `loading=lazy`."
+ ]
+}

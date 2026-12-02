@@ -1,0 +1,207 @@
+{
+ "id": "m14-l01",
+ "title": "File Upload Basics: Form, Validation aur store()",
+ "minutes": 45,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "File upload form (`enctype=\"multipart/form-data\"`) banana",
+  "`$request->file()`, `hasFile()` aur `store()` use karna",
+  "Upload validation (`image`, size, `File::image()`) lagana",
+  "Client ke diye filename/extension par bharosa kyun nahi karna samajhna",
+  "Server (php.ini) ki upload limits jaanna"
+ ],
+ "prerequisites": [
+  "Forms and Validation (Module 10)",
+  "CRUD Operations (Module 09)"
+ ],
+ "sections": [
+  {
+   "heading": "Upload form",
+   "body": "File bhejne ke liye form mein **`enctype=\"multipart/form-data\"`** zaroori hai, warna file server tak pahunchti hi nahi.",
+   "code": [
+    {
+     "file": "resources/views/profile/photo.blade.php",
+     "lang": "html",
+     "code": "<form method=\"POST\" action=\"{{ route('profile.photo') }}\" enctype=\"multipart/form-data\">\n    @csrf\n\n    <label for=\"photo\">Profile photo</label>\n    <input id=\"photo\" type=\"file\" name=\"photo\" accept=\"image/*\">\n    @error('photo') <small>{{ $message }}</small> @enderror\n\n    <button type=\"submit\">Upload</button>\n</form>\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`accept=\"image/*\"` sirf browser ko hint hai, security nahi. Asli check server par hota hai.",
+    "Bina `enctype` ke `$request->file('photo')` null milega."
+   ]
+  },
+  {
+   "heading": "Real-world example: Profile photo store karna",
+   "body": "`store()` file ko ek unique naam ke saath disk par rakhta hai aur path return karta hai. Path ko database mein save karte hain.",
+   "code": [
+    {
+     "file": "app/Http/Controllers/ProfilePhotoController.php",
+     "lang": "php",
+     "code": "<?php\n\nnamespace App\\Http\\Controllers;\n\nuse Illuminate\\Http\\Request;\nuse Illuminate\\Validation\\Rules\\File;\n\nclass ProfilePhotoController extends Controller\n{\n    public function update(Request $request)\n    {\n        $request->validate([\n            'photo' => ['required', File::image()->max(2 * 1024)],   // 2 MB (KB mein)\n        ]);\n\n        $path = $request->file('photo')->store('photos', 'public');\n        // $path = \"photos/Xq3k...random.jpg\"\n\n        $user = $request->user();\n        $user->photo_path = $path;\n        $user->save();\n\n        return back()->with('success', 'Photo update ho gayi.');\n    }\n}\n",
+     "editable": true
+    },
+    {
+     "file": "migration",
+     "lang": "php",
+     "code": "$table->string('photo_path')->nullable();"
+    }
+   ],
+   "explain": [
+    "`store('photos', 'public')` – `photos` folder mein, `public` disk par (disks agle lesson mein).",
+    "Laravel file ka random naam banata hai, isliye do users ki `photo.jpg` takrati nahi.",
+    "`store()` ka return **path** hota hai, wahi database mein rakho.",
+    "`File::image()->max(2 * 1024)` – sirf image, 2 MB tak (unit KB hai)."
+   ]
+  },
+  {
+   "heading": "UploadedFile ke useful methods",
+   "body": "Upload hone par `$request->file('photo')` ek `UploadedFile` object hai:",
+   "code": [
+    {
+     "file": "controller",
+     "lang": "php",
+     "code": "if ($request->hasFile('photo') && $request->file('photo')->isValid()) {\n    $file = $request->file('photo');\n\n    $file->hashName();           // random safe naam, jaise \"Xq3k....jpg\"\n    $file->extension();          // content se guess ki hui extension\n    $file->getSize();            // bytes mein\n    $file->getMimeType();        // content se guess ki hui mime type\n\n    $file->getClientOriginalName();      // user ka diya naam (bharose ke laayak NAHI)\n    $file->getClientOriginalExtension(); // user ki di extension (bharose ke laayak NAHI)\n\n    $file->storeAs('photos', 'me.jpg', 'public');   // apna naam dena ho to\n}\n",
+     "editable": true
+    }
+   ],
+   "callout": {
+    "kind": "warn",
+    "text": "User ka diya filename, extension ya mime kabhi bharose ke laayak nahi (`shell.php.jpg` jaise tricks). Hamesha server ki banayi `hashName()`/`store()` use karo, validation lagao, aur uploaded files ko aisi jagah mat rakho jahan server unhe PHP ki tarah chala de."
+   }
+  },
+  {
+   "heading": "Server ki limits",
+   "body": "PHP ki apni limits hoti hain. Badi file par error aata hai chahe tumhara validation kuch bhi ho.",
+   "code": [
+    {
+     "file": "php.ini",
+     "lang": "ini",
+     "code": "upload_max_filesize = 10M\npost_max_size = 12M"
+    },
+    {
+     "file": "Nginx (agar use karte ho)",
+     "lang": "text",
+     "code": "client_max_body_size 12M;"
+    }
+   ],
+   "explain": [
+    "`post_max_size` `upload_max_filesize` se thoda bada rakho.",
+    "Change ke baad PHP/Nginx restart karo. `php --ini` se pata chalta hai kaunsi `php.ini` use ho rahi hai."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "File uploads: Laravel 11, 12 aur 13",
+  "intro": "`store()`, `storeAs()`, `hasFile()` aur `File::image()` teeno versions mein same hain.",
+  "items": {
+   "11": "`$request->file('x')->store('folder', 'disk')` file ka path return karta hai.",
+   "12": "Same as 11.",
+   "13": "Same as 11. PHP 8.3+ chahiye."
+  }
+ },
+ "errors": [
+  {
+   "error": "Call to a member function store() on null",
+   "cause": "`$request->file('photo')` null hai: form mein `enctype` nahi, ya input ka naam alag hai.",
+   "fix": "Form mein `enctype=\"multipart/form-data\"` lagao aur `name=\"photo\"` check karo."
+  },
+  {
+   "error": "The photo failed to upload.",
+   "cause": "File PHP ki `upload_max_filesize`/`post_max_size` se badi hai, ya temp folder ki problem.",
+   "fix": "`php.ini` ki limits badhao aur server restart karo."
+  },
+  {
+   "error": "The photo must be an image. (jab image hi bheji)",
+   "cause": "File asli mein image nahi, ya mime type allowed list mein nahi (jaise SVG/WEBP version ke hisaab se).",
+   "fix": "Sahi image bhejo, aur `File::image()` ya `mimes:` rule ko apni zarurat ke hisaab se badlo."
+  }
+ ],
+ "debug": {
+  "body": "Upload mein kya aaya dekhne ke liye `dd($request->file('photo'))` ya `$request->allFiles()`.",
+  "code": [
+   {
+    "file": "controller",
+    "lang": "php",
+    "code": "dd($request->hasFile('photo'), $request->file('photo'));\n// php.ini ki limits:\n// php -r \"echo ini_get('upload_max_filesize');\"\n"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Pehla upload banao:",
+  "tasks": [
+   "Profile photo ka form banao (`enctype` ke saath)",
+   "Controller mein `File::image()->max(2 * 1024)` validation lagao",
+   "`store('photos', 'public')` se file save karo aur path `users.photo_path` mein rakho",
+   "`hashName()` aur `getClientOriginalName()` ka farak dekho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Upload form ke liye kya zaroori hai?",
+   "options": [
+    "method=\"GET\"",
+    "`enctype=\"multipart/form-data\"`",
+    "Sirf `@csrf`",
+    "JavaScript"
+   ],
+   "answer": 1,
+   "why": "Bina `enctype` ke file server tak nahi pahunchti."
+  },
+  {
+   "q": "`store()` kya return karta hai?",
+   "options": [
+    "URL",
+    "File ka path (naam ke saath)",
+    "Size",
+    "Kuch nahi"
+   ],
+   "answer": 1,
+   "why": "Path return karta hai, use database mein rakhte hain."
+  },
+  {
+   "q": "`getClientOriginalName()` par bharosa kyun nahi?",
+   "options": [
+    "Slow hai",
+    "User ne diya hai aur badla ja sakta hai",
+    "Deprecated",
+    "Kaam nahi karta"
+   ],
+   "answer": 1,
+   "why": "Client ka diya naam/extension kuch bhi ho sakta hai."
+  }
+ ],
+ "interview": [
+  {
+   "q": "File upload kaise handle karte hain?",
+   "a": "Form mein `multipart/form-data`, controller mein `$request->file('x')`, validate, `store()` se disk par rakhna aur path database mein."
+  },
+  {
+   "q": "Upload validation mein kya lagate hain?",
+   "a": "`File::image()->max(KB)`, ya `image`, `mimes`, `max`, `dimensions` rules."
+  },
+  {
+   "q": "Client ke filename par bharosa kyun nahi?",
+   "a": "Wo user control mein hai aur malicious ho sakta hai, isliye `hashName()`/`store()` ka random naam use karte hain."
+  },
+  {
+   "q": "Upload size ki limits kahan set hoti hain?",
+   "a": "PHP: `upload_max_filesize`, `post_max_size`; web server: jaise Nginx `client_max_body_size`; aur validation `max`."
+  },
+  {
+   "q": "`store()` aur `storeAs()` mein farak?",
+   "a": "`store()` random naam deta hai, `storeAs()` mein tum naam dete ho."
+  }
+ ],
+ "summary": [
+  "Form mein `enctype=\"multipart/form-data\"`.",
+  "`File::image()->max(KB)` se validate, `store('folder', 'disk')` se save.",
+  "Path ko database mein rakho.",
+  "Client ka naam/extension/mime par bharosa nahi.",
+  "PHP aur server ki size limits alag se check karo."
+ ]
+}

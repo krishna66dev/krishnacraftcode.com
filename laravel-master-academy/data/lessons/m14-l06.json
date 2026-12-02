@@ -1,0 +1,212 @@
+{
+ "id": "m14-l06",
+ "title": "Mini Project: Product Images (Multiple Upload)",
+ "minutes": 50,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Ek product ke kai images upload karna",
+  "`photos[]` aur `photos.*` validation likhna",
+  "Gallery dikhana aur image delete karna (authorization ke saath)",
+  "`Storage::fake` aur `UploadedFile::fake` se tests likhna"
+ ],
+ "prerequisites": [
+  "Cloud Storage aur Images (m14-l05)",
+  "CRUD (Module 09)",
+  "Authorization (Module 12)"
+ ],
+ "sections": [
+  {
+   "heading": "Plan",
+   "body": "Products manager mein ek product ke 5 tak images upload hote hain, product page par gallery dikhti hai, aur owner/admin kisi image ko hata sakta hai."
+  },
+  {
+   "heading": "Schema aur models",
+   "body": "`product_images` table aur relationships:",
+   "code": [
+    {
+     "file": "migration",
+     "lang": "php",
+     "code": "Schema::create('product_images', function (Blueprint $table) {\n    $table->id();\n    $table->foreignId('product_id')->constrained()->cascadeOnDelete();\n    $table->string('path');\n    $table->timestamps();\n});\n"
+    },
+    {
+     "file": "app/Models/ProductImage.php",
+     "lang": "php",
+     "code": "use Illuminate\\Database\\Eloquent\\Casts\\Attribute;\nuse Illuminate\\Support\\Facades\\Storage;\n\nclass ProductImage extends Model\n{\n    protected $fillable = ['path'];\n\n    public function product(): BelongsTo\n    {\n        return $this->belongsTo(Product::class);\n    }\n\n    protected function url(): Attribute\n    {\n        return Attribute::make(\n            get: fn () => Storage::disk('public')->url($this->path),\n        );\n    }\n}\n"
+    },
+    {
+     "file": "app/Models/Product.php",
+     "lang": "php",
+     "code": "public function images(): HasMany\n{\n    return $this->hasMany(ProductImage::class);\n}\n"
+    }
+   ]
+  },
+  {
+   "heading": "Real-world example: Upload form aur controller",
+   "body": "Form mein `photos[]` aur `multiple`. Validation `photos` (array) aur `photos.*` (har file).",
+   "code": [
+    {
+     "file": "resources/views/products/images.blade.php",
+     "lang": "html",
+     "code": "<form method=\"POST\" action=\"{{ route('products.images.store', $product) }}\"\n      enctype=\"multipart/form-data\">\n    @csrf\n    <input type=\"file\" name=\"photos[]\" accept=\"image/*\" multiple>\n    @error('photos') <small>{{ $message }}</small> @enderror\n    @error('photos.*') <small>{{ $message }}</small> @enderror\n    <button type=\"submit\">Upload</button>\n</form>\n"
+    },
+    {
+     "file": "app/Http/Controllers/ProductImageController.php",
+     "lang": "php",
+     "code": "use Illuminate\\Support\\Facades\\Gate;\nuse Illuminate\\Support\\Facades\\Storage;\nuse Illuminate\\Validation\\Rules\\File;\n\npublic function store(Request $request, Product $product)\n{\n    Gate::authorize('update', $product);\n\n    $request->validate([\n        'photos'   => ['required', 'array', 'max:5'],\n        'photos.*' => [File::image()->max(2 * 1024)],\n    ]);\n\n    foreach ($request->file('photos') as $photo) {\n        $product->images()->create([\n            'path' => $photo->store(\"products/{$product->id}\", 'public'),\n        ]);\n    }\n\n    return back()->with('success', 'Images upload ho gayi.');\n}\n\npublic function destroy(Product $product, ProductImage $image)\n{\n    Gate::authorize('update', $product);\n    abort_unless($image->product_id === $product->id, 404);\n\n    Storage::disk('public')->delete($image->path);\n    $image->delete();\n\n    return back()->with('success', 'Image hata di.');\n}\n",
+     "editable": true
+    },
+    {
+     "file": "routes/web.php",
+     "lang": "php",
+     "code": "Route::middleware('auth')->group(function () {\n    Route::post('/products/{product}/images', [ProductImageController::class, 'store'])\n        ->name('products.images.store');\n\n    Route::delete('/products/{product}/images/{image}', [ProductImageController::class, 'destroy'])\n        ->name('products.images.destroy');\n});\n"
+    }
+   ],
+   "explain": [
+    "`photos` array rule max 5 files, `photos.*` har file ke liye image rule.",
+    "`abort_unless($image->product_id === $product->id, 404)` – URL mein doosre product ki image id daal kar delete na ho sake.",
+    "Authorization (`update` policy) har method mein."
+   ]
+  },
+  {
+   "heading": "Gallery dikhana",
+   "body": "Product page par images aur (owner ke liye) delete button:",
+   "code": [
+    {
+     "file": "resources/views/products/show.blade.php",
+     "lang": "html",
+     "code": "<div class=\"gallery\">\n    @forelse ($product->images as $image)\n        <figure>\n            <img src=\"{{ $image->url }}\" alt=\"{{ $product->name }}\"\n                 width=\"200\" height=\"200\" loading=\"lazy\">\n\n            @can('update', $product)\n                <form method=\"POST\" action=\"{{ route('products.images.destroy', [$product, $image]) }}\"\n                      onsubmit=\"return confirm('Image hataani hai?')\">\n                    @csrf @method('DELETE')\n                    <button type=\"submit\">Delete</button>\n                </form>\n            @endcan\n        </figure>\n    @empty\n        <p>Abhi koi image nahi.</p>\n    @endforelse\n</div>\n"
+    }
+   ]
+  },
+  {
+   "heading": "Tests: Storage::fake",
+   "body": "Test mein asli disk par file mat likho. `Storage::fake('public')` ek temporary fake disk deta hai, aur `UploadedFile::fake()->image()` nakli image banata hai.",
+   "code": [
+    {
+     "file": "tests/Feature/ProductImageTest.php",
+     "lang": "php",
+     "code": "use Illuminate\\Http\\UploadedFile;\nuse Illuminate\\Support\\Facades\\Storage;\n\npublic function test_owner_can_upload_images(): void\n{\n    Storage::fake('public');\n\n    $editor = User::factory()->create(['role' => UserRole::Editor]);\n    $product = Product::factory()->create(['user_id' => $editor->id]);\n\n    $photo = UploadedFile::fake()->image('mouse.jpg');\n\n    $this->actingAs($editor)\n        ->post(route('products.images.store', $product), ['photos' => [$photo]])\n        ->assertRedirect();\n\n    Storage::disk('public')->assertExists(\"products/{$product->id}/\".$photo->hashName());\n    $this->assertDatabaseCount('product_images', 1);\n}\n\npublic function test_non_image_is_rejected(): void\n{\n    Storage::fake('public');\n\n    $editor = User::factory()->create(['role' => UserRole::Editor]);\n    $product = Product::factory()->create(['user_id' => $editor->id]);\n\n    $this->actingAs($editor)\n        ->post(route('products.images.store', $product), [\n            'photos' => [UploadedFile::fake()->create('virus.exe', 100)],\n        ])\n        ->assertSessionHasErrors('photos.0');\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`Storage::fake('public')` har test mein disk ko khali karke fake bana deta hai.",
+    "`UploadedFile::fake()->image('a.jpg')` asli image jaisi nakli file.",
+    "`Storage::disk('public')->assertExists($path)` file save hui ya nahi check karta hai."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Mini project: Laravel 11, 12 aur 13",
+  "intro": "Multiple upload, `Storage::fake` aur `UploadedFile::fake` teeno versions mein same hain.",
+  "items": {
+   "11": "`$request->file('photos')`, `store()`, `Storage::fake()` available hain.",
+   "12": "Same as 11.",
+   "13": "Same as 11."
+  }
+ },
+ "errors": [
+  {
+   "error": "foreach() argument must be of type array|object, null given",
+   "cause": "`$request->file('photos')` null hai: `enctype` ya `photos[]` naam galat.",
+   "fix": "Form mein `enctype=\"multipart/form-data\"` aur `name=\"photos[]\"` lagao."
+  },
+  {
+   "error": "Doosre product ki image delete ho gayi (URL badal ke)",
+   "cause": "`image` ka `product_id` check nahi kiya.",
+   "fix": "`abort_unless($image->product_id === $product->id, 404)`."
+  },
+  {
+   "error": "Test mein asli storage par file ban gayi",
+   "cause": "`Storage::fake()` nahi lagaya.",
+   "fix": "Test ke shuru mein `Storage::fake('public')`."
+  }
+ ],
+ "debug": {
+  "body": "Test chalao aur fake disk ki files dekho.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan test --filter=ProductImageTest\nphp artisan storage:link\nphp artisan route:list --name=products.images"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Poora feature banao:",
+  "tasks": [
+   "`product_images` migration, model aur `Product::images()` banao",
+   "Multiple upload form aur `store` method (validation `photos`, `photos.*`)",
+   "Gallery aur delete (authorization ke saath)",
+   "`Storage::fake` ke saath upload test aur non-image reject test likho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Multiple files ke liye input ka naam kaisa hota hai?",
+   "options": [
+    "photo",
+    "`photos[]` (aur `multiple`)",
+    "photos()",
+    "photo.multiple"
+   ],
+   "answer": 1,
+   "why": "`name=\"photos[]\"` aur `multiple` attribute."
+  },
+  {
+   "q": "`photos.*` rule kis ke liye hai?",
+   "options": [
+    "Poore array ke liye",
+    "Array ki har file ke liye",
+    "Sirf pehli file",
+    "Folder ke liye"
+   ],
+   "answer": 1,
+   "why": "`.*` har element par rule lagata hai."
+  },
+  {
+   "q": "Test mein fake disk kaise lete hain?",
+   "options": [
+    "Storage::mock()",
+    "`Storage::fake('public')`",
+    "Storage::test()",
+    "`fake()`"
+   ],
+   "answer": 1,
+   "why": "`Storage::fake('disk')`."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Multiple file upload kaise validate karte hain?",
+   "a": "`photos` par `array` aur `max`, aur `photos.*` par har file ka rule."
+  },
+  {
+   "q": "Image delete mein authorization aur ownership check kaise?",
+   "a": "`Gate::authorize('update', $product)` aur `$image->product_id === $product->id` check."
+  },
+  {
+   "q": "Upload ko test kaise karte hain?",
+   "a": "`Storage::fake('disk')`, `UploadedFile::fake()->image()`, phir `assertExists` aur database asserts."
+  },
+  {
+   "q": "File aur database row mein sync kaise rakhte hain?",
+   "a": "Delete par dono hatao: `Storage::delete($path)` aur `$image->delete()`. Model delete par observer."
+  },
+  {
+   "q": "Gallery images ko lazy kaise karte hain?",
+   "a": "`loading=\"lazy\"` aur sahi `width`/`height`."
+  }
+ ],
+ "summary": [
+  "`photos[]` + `multiple`, validate `photos` (array) aur `photos.*`.",
+  "Path database mein, URL accessor se.",
+  "Authorize aur ownership check delete mein.",
+  "`Storage::fake` aur `UploadedFile::fake` se tests.",
+  "File aur database row dono hatao."
+ ]
+}

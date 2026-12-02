@@ -1,0 +1,199 @@
+{
+ "id": "m14-l03",
+ "title": "Files ko Database se jodna: Display, Replace aur Delete",
+ "minutes": 40,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Path database mein rakhna aur URL accessor banana",
+  "Default image dena jab file na ho",
+  "Update par purani file hatana",
+  "Model delete hone par file delete karna (observer)",
+  "File naming aur folders ki achhi aadatein"
+ ],
+ "prerequisites": [
+  "Storage Disks (m14-l02)",
+  "Accessors (m07-l05)",
+  "Observers (m07-l06)"
+ ],
+ "sections": [
+  {
+   "heading": "Path rakho, URL nahi",
+   "body": "Database mein sirf **path** (`photos/abc.jpg`) rakho, poora URL nahi. Kal domain, disk ya CDN badla to data nahi badalna padega. URL tab banao jab dikhana ho (accessor se).",
+   "code": [
+    {
+     "file": "app/Models/User.php",
+     "lang": "php",
+     "code": "use Illuminate\\Database\\Eloquent\\Casts\\Attribute;\nuse Illuminate\\Support\\Facades\\Storage;\n\nprotected function photoUrl(): Attribute\n{\n    return Attribute::make(\n        get: fn () => $this->photo_path\n            ? Storage::disk('public')->url($this->photo_path)\n            : asset('images/default-avatar.png'),\n    );\n}\n",
+     "editable": true
+    },
+    {
+     "file": "Blade",
+     "lang": "html",
+     "code": "<img src=\"{{ auth()->user()->photo_url }}\" alt=\"Profile photo\" width=\"96\" height=\"96\">"
+    }
+   ],
+   "explain": [
+    "`$user->photo_url` (snake_case) accessor se milta hai.",
+    "Photo na ho to default image dikhti hai (`public/images/default-avatar.png`).",
+    "Ab agar kal S3 par jaao, to sirf accessor ka disk badlega."
+   ]
+  },
+  {
+   "heading": "Real-world example: Photo replace karna",
+   "body": "Naya photo aane par purani file hata do, warna disk bharta rehta hai. Pehle naya save karo, **phir** purana delete karo, taaki beech mein error aaye to user ki photo na khoye.",
+   "code": [
+    {
+     "file": "ProfilePhotoController::update()",
+     "lang": "php",
+     "code": "public function update(Request $request)\n{\n    $request->validate([\n        'photo' => ['required', File::image()->max(2 * 1024)],\n    ]);\n\n    $user = $request->user();\n\n    $newPath = $request->file('photo')->store('photos', 'public');\n    $oldPath = $user->photo_path;\n\n    $user->photo_path = $newPath;\n    $user->save();\n\n    if ($oldPath) {\n        Storage::disk('public')->delete($oldPath);\n    }\n\n    return back()->with('success', 'Photo update ho gayi.');\n}\n",
+     "editable": true
+    }
+   ]
+  },
+  {
+   "heading": "Model delete hone par file bhi hatana",
+   "body": "Agar product ya user delete ho jaaye to uski file anaath reh jaati hai. Isse bachne ke liye observer (Module 07) mein delete karo:",
+   "code": [
+    {
+     "file": "app/Observers/UserObserver.php",
+     "lang": "php",
+     "code": "use Illuminate\\Support\\Facades\\Storage;\n\npublic function deleted(User $user): void\n{\n    if ($user->photo_path) {\n        Storage::disk('public')->delete($user->photo_path);\n    }\n}\n",
+     "editable": true
+    }
+   ],
+   "callout": {
+    "kind": "warn",
+    "text": "Agar model `SoftDeletes` use karta hai to `deleted` event soft delete par bhi chalta hai. File sirf **forceDeleted** par hatao, warna restore karne par photo gayab milegi."
+   }
+  },
+  {
+   "heading": "File naming aur folders",
+   "body": "Achhi aadatein:\n\n- Folder structure rakho: `photos/{user_id}/...`, `products/{product_id}/...` taaki dhundna aasan ho.\n- Naam Laravel ke random `hashName()` par chhodo (takraav aur guess karna dono se bachav).\n- Original naam chahiye (jaise download par dikhana) to alag column mein rakho (`original_name`), file ke naam mein nahi.\n- Ek hi folder mein hazaaron files mat rakho; folder ko tod do (jaise user id se).",
+   "code": [
+    {
+     "file": "migration",
+     "lang": "php",
+     "code": "$table->string('path');\n$table->string('original_name')->nullable();\n$table->unsignedBigInteger('size')->nullable();\n$table->string('mime')->nullable();\n"
+    },
+    {
+     "file": "store karte waqt",
+     "lang": "php",
+     "code": "$file = $request->file('document');\n\n$path = $file->store(\"documents/{$request->user()->id}\", 'local');\n\nDocument::create([\n    'user_id' => $request->user()->id,\n    'path' => $path,\n    'original_name' => $file->getClientOriginalName(),   // sirf dikhane ke liye\n    'size' => $file->getSize(),\n    'mime' => $file->getMimeType(),\n]);\n"
+    }
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Files aur models: Laravel 11, 12 aur 13",
+  "intro": "Accessors, observers aur `Storage::delete` teeno versions mein same hain.",
+  "items": {
+   "11": "`Attribute::make()` accessor, `#[ObservedBy]`/`observe()` aur `Storage::disk()->delete()` available hain.",
+   "12": "Same as 11.",
+   "13": "Same as 11."
+  }
+ },
+ "errors": [
+  {
+   "error": "Photo update ke baad purani photo dikh rahi hai",
+   "cause": "Browser cache, ya purani file delete nahi hui aur path same raha.",
+   "fix": "Naya random naam use karo (`store()`), aur hard refresh karo."
+  },
+  {
+   "error": "Delete ke baad bhi files disk par bachi hain",
+   "cause": "Model delete par file delete nahi ki.",
+   "fix": "Observer ke `deleted`/`forceDeleted` mein `Storage::delete()` lagao."
+  },
+  {
+   "error": "Restore ke baad photo gayab",
+   "cause": "SoftDelete par file hata di thi.",
+   "fix": "File sirf `forceDeleted` par hatao."
+  }
+ ],
+ "debug": {
+  "body": "Database ka path aur disk ki file match karti hain ya nahi dekho.",
+  "code": [
+   {
+    "file": "Tinker",
+    "lang": "php",
+    "code": "$u = App\\Models\\User::first();\n$u->photo_path;\nStorage::disk('public')->exists($u->photo_path);\n$u->photo_url;\n"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Files ko model se jodo:",
+  "tasks": [
+   "`photo_url` accessor banao aur default image do",
+   "Photo replace par purani file delete karo (naya pehle save)",
+   "Observer se model delete par file delete karo",
+   "`documents` table banao jisme `original_name`, `size`, `mime` ho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Database mein kya rakhna chahiye?",
+   "options": [
+    "Poora URL",
+    "File ka path",
+    "File ka content",
+    "Sirf naam"
+   ],
+   "answer": 1,
+   "why": "Path rakho, URL accessor se banao."
+  },
+  {
+   "q": "Purani file replace karte waqt kya karna chahiye?",
+   "options": [
+    "Pehle purani hatao",
+    "Naya save karo, phir purani hatao",
+    "Kuch nahi",
+    "Dono rakho"
+   ],
+   "answer": 1,
+   "why": "Naya pehle save, taaki error par purani file na khoye."
+  },
+  {
+   "q": "SoftDeletes ke saath file kab hatani chahiye?",
+   "options": [
+    "Har delete par",
+    "Sirf `forceDeleted` par",
+    "Kabhi nahi",
+    "Restore par"
+   ],
+   "answer": 1,
+   "why": "Soft delete par file hataoge to restore par gayab milegi."
+  }
+ ],
+ "interview": [
+  {
+   "q": "File ka path ya URL database mein?",
+   "a": "Path. URL accessor se banta hai, taaki domain/disk badalne par data na badalna pade."
+  },
+  {
+   "q": "Orphan files kaise rokte ho?",
+   "a": "Model delete par observer se `Storage::delete()`, aur periodic cleanup command."
+  },
+  {
+   "q": "Original filename kaise rakhte ho?",
+   "a": "Alag column mein (`original_name`), file ke naam mein nahi. Disk par random naam."
+  },
+  {
+   "q": "Photo replace karte waqt order kya?",
+   "a": "Naya store, database update, phir purani file delete."
+  },
+  {
+   "q": "Folders kyun banate ho?",
+   "a": "Dhundna aasan, ek hi folder mein hazaaron files ke performance issues se bachav."
+  }
+ ],
+ "summary": [
+  "Database mein path, URL accessor se.",
+  "Default image accessor mein.",
+  "Replace: naya save, phir purana delete.",
+  "Delete par observer se file hatao (SoftDeletes mein `forceDeleted`).",
+  "Original naam alag column mein, file ka naam random."
+ ]
+}

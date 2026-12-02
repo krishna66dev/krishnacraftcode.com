@@ -1,0 +1,190 @@
+{
+ "id": "m14-l02",
+ "title": "Storage Disks: local, public aur storage:link",
+ "minutes": 45,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Disk kya hota hai aur `config/filesystems.php` samajhna",
+  "`local` (private) aur `public` disk ka farak jaanna",
+  "`php artisan storage:link` ka kaam samajhna",
+  "`Storage` facade ke methods (`put`, `get`, `exists`, `delete`, `url`...) use karna",
+  "`FILESYSTEM_DISK` aur default disk jaanna"
+ ],
+ "prerequisites": [
+  "File Upload Basics (m14-l01)"
+ ],
+ "sections": [
+  {
+   "heading": "Disk kya hai?",
+   "body": "Laravel files ko **disks** ke through handle karta hai. Har disk ek storage driver aur ek jagah hota hai (local folder, Amazon S3 wagairah). Tumhara code `Storage::disk('public')->put(...)` likhta hai, aur piche kaunsi jagah hai woh config se tay hota hai. Isliye aaj local par aur kal S3 par code lagbhag same rehta hai.",
+   "code": [
+    {
+     "file": "config/filesystems.php (chhota roop)",
+     "lang": "php",
+     "code": "<?php\n\nreturn [\n    'default' => env('FILESYSTEM_DISK', 'local'),\n\n    'disks' => [\n        'local' => [\n            'driver' => 'local',\n            'root' => storage_path('app/private'),\n        ],\n\n        'public' => [\n            'driver' => 'local',\n            'root' => storage_path('app/public'),\n            'url' => env('APP_URL').'/storage',\n            'visibility' => 'public',\n        ],\n\n        's3' => [\n            'driver' => 's3',\n            // key, secret, region, bucket... (.env se)\n        ],\n    ],\n\n    'links' => [\n        public_path('storage') => storage_path('app/public'),\n    ],\n];\n"
+    }
+   ],
+   "explain": [
+    "`default` – jab disk nahi bataya (jaise `Storage::put(...)`) tab yeh use hota hai.",
+    "`local` disk ka root `storage/app/private` hai (docs ke hisaab se). Yeh private hai, web se seedha nahi khulta.",
+    "`public` disk `storage/app/public` mein rakhta hai, aur `url` se link banta hai.",
+    "`links` batata hai ki `public/storage` ko `storage/app/public` se jodna hai."
+   ]
+  },
+  {
+   "heading": "Real-world example: Public disk aur storage:link",
+   "body": "Browser sirf `public/` folder dekh sakta hai. `storage/app/public` mein rakhi files ko dikhane ke liye ek **symbolic link** banate hain (ek hi baar):",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan storage:link"
+    },
+    {
+     "file": "view mein",
+     "lang": "html",
+     "code": "<img src=\"{{ asset('storage/photos/abc.jpg') }}\" alt=\"Photo\">\n\n{{-- ya disk se URL --}}\n<img src=\"{{ Storage::disk('public')->url('photos/abc.jpg') }}\" alt=\"Photo\">\n"
+    }
+   ],
+   "explain": [
+    "Link ke baad `storage/app/public/photos/abc.jpg` ka URL `http://localhost:8000/storage/photos/abc.jpg` ban jaata hai.",
+    "Public disk ka URL `APP_URL` + `/storage` se banta hai, isliye `.env` ka `APP_URL` sahi rakho (jaise `http://localhost:8000`).",
+    "Server (Linux) par deploy karte waqt bhi `storage:link` ek baar chalana padta hai."
+   ],
+   "callout": {
+    "kind": "warn",
+    "text": "Sirf wahi files `public` disk par rakho jo sabko dikhani hain. Private files (invoices, ID proofs) `local` disk par rakho aur controller se authorize karke do (lesson 04)."
+   }
+  },
+  {
+   "heading": "Storage facade ke methods",
+   "body": "Kisi bhi disk par same methods kaam karte hain:",
+   "code": [
+    {
+     "file": "Tinker ya controller",
+     "lang": "php",
+     "code": "use Illuminate\\Support\\Facades\\Storage;\n\n$disk = Storage::disk('public');\n\n$disk->put('notes/hello.txt', 'Namaste');   // likhna\n$disk->get('notes/hello.txt');              // padhna\n$disk->exists('notes/hello.txt');           // true/false\n$disk->missing('notes/hello.txt');          // ulta\n$disk->size('notes/hello.txt');             // bytes\n$disk->url('notes/hello.txt');              // public URL\n$disk->copy('notes/hello.txt', 'notes/copy.txt');\n$disk->move('notes/copy.txt', 'archive/copy.txt');\n$disk->delete('notes/hello.txt');           // file hatana\n\n$disk->files('notes');                      // folder ki files\n$disk->allFiles('notes');                   // subfolders ke saath\n$disk->makeDirectory('exports');\n$disk->deleteDirectory('archive');\n\nStorage::put('x.txt', 'default disk par');  // default disk (FILESYSTEM_DISK)\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`Storage::disk('public')` – disk ka naam. Bina naam ke default disk.",
+    "`url()` sirf un disks ke liye kaam ka hai jinka URL hai (jaise `public`, `s3`). `local` (private) ka URL seedha nahi hota.",
+    "Path hamesha disk ke root se relative hota hai."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Local disk ka root: Laravel 10 vs 11, 12, 13",
+  "intro": "Laravel 10 tak `local` disk ka root `storage/app` tha. Laravel 11 se naye project mein yeh `storage/app/private` hai (13 docs ke hisaab se).",
+  "items": {
+   "11": "`local` root `storage/app/private`. `store('folder')` bina disk ke private jaata hai. Public files ke liye `public` disk.",
+   "12": "Same as 11.",
+   "13": "Same as 11. 13 docs mein bhi `local` root `storage/app/private` likha hai."
+  }
+ },
+ "errors": [
+  {
+   "error": "Image 404 de rahi hai (`/storage/photos/abc.jpg`)",
+   "cause": "`storage:link` nahi chalaya, ya file `public` disk par save nahi hui (default `local` par gayi).",
+   "fix": "`php artisan storage:link` chalao aur `store('photos', 'public')` use karo."
+  },
+  {
+   "error": "Purane Laravel 10 ke tutorial ke hisaab se `storage/app/photos.jpg` dhundh rahe ho",
+   "cause": "Laravel 11+ mein `local` disk `storage/app/private` mein hai.",
+   "fix": "File `storage/app/private/...` mein dekho, ya `public` disk par rakho."
+  },
+  {
+   "error": "`url()` galat domain ya port dikha raha hai",
+   "cause": "`.env` ka `APP_URL` galat hai.",
+   "fix": "`APP_URL=http://localhost:8000` (apne asli URL ke hisaab se) rakho aur `php artisan config:clear`."
+  }
+ ],
+ "debug": {
+  "body": "Disk config aur files Tinker se dekho.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan tinker\n>>> config('filesystems.disks.public')\n>>> Storage::disk('public')->allFiles()\nls -l public/storage   # symlink dikhna chahiye"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Disks ke saath khelo:",
+  "tasks": [
+   "`php artisan storage:link` chalao aur `public/storage` check karo",
+   "Tinker mein `Storage::disk('public')->put('notes/hello.txt', 'Namaste')` aur `url()` browser mein kholo",
+   "Wahi file `local` disk par rakho aur dekho browser mein kyun nahi khulti",
+   "`FILESYSTEM_DISK` ke baare mein `config/filesystems.php` mein padho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Public disk ki files browser mein dikhane ke liye kya chalate hain?",
+   "options": [
+    "php artisan serve",
+    "`php artisan storage:link`",
+    "php artisan migrate",
+    "npm run build"
+   ],
+   "answer": 1,
+   "why": "`storage:link` `public/storage` ka symlink banata hai."
+  },
+  {
+   "q": "Laravel 11+ mein `local` disk ka root kya hai?",
+   "options": [
+    "`storage/app`",
+    "`storage/app/private`",
+    "`public`",
+    "`storage/public`"
+   ],
+   "answer": 1,
+   "why": "13 docs ke hisaab se `storage/app/private`."
+  },
+  {
+   "q": "`Storage::put('x.txt', ...)` bina disk ke kahan jaata hai?",
+   "options": [
+    "Public disk",
+    "Default disk (`FILESYSTEM_DISK`)",
+    "S3",
+    "Kahin nahi"
+   ],
+   "answer": 1,
+   "why": "Default disk par."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Laravel mein disk kya hai?",
+   "a": "Ek storage driver aur jagah ki config (local, public, s3...), jisse same code alag storage par chal sakta hai."
+  },
+  {
+   "q": "`local` aur `public` disk mein farak?",
+   "a": "`local` private hai (`storage/app/private`). `public` (`storage/app/public`) symlink ke through web par dikh sakta hai."
+  },
+  {
+   "q": "`storage:link` kya karta hai?",
+   "a": "`public/storage` se `storage/app/public` ka symbolic link banata hai."
+  },
+  {
+   "q": "Public files par `APP_URL` kyun important hai?",
+   "a": "Public disk ka URL `APP_URL` + `/storage` se banta hai."
+  },
+  {
+   "q": "Laravel 11 mein local disk ka kya badla?",
+   "a": "Default root `storage/app` se `storage/app/private` ho gaya."
+  }
+ ],
+ "summary": [
+  "Disk = driver + jagah, config `config/filesystems.php` mein.",
+  "`local` private (`storage/app/private`), `public` symlink ke saath.",
+  "`php artisan storage:link` ek baar.",
+  "`Storage::disk('x')->put/get/exists/delete/url`.",
+  "`APP_URL` sahi rakho."
+ ]
+}

@@ -1,0 +1,197 @@
+{
+ "id": "m14-l04",
+ "title": "Private Files, Downloads aur Temporary URLs",
+ "minutes": 45,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Private files `local` disk par rakhna",
+  "Authorization ke saath download/preview dena (`Storage::download`, `response`)",
+  "Temporary aur signed URLs samajhna",
+  "Private vs public ka sahi faisla lena"
+ ],
+ "prerequisites": [
+  "Files ko Database se jodna (m14-l03)",
+  "Authorization (Module 12)"
+ ],
+ "sections": [
+  {
+   "heading": "Private files kaise rakhein",
+   "body": "Invoices, ID proofs jaisi files public URL par nahi honi chahiye. Unhe `local` disk par rakho (default `storage/app/private`), jo web se seedha nahi khulta. Dikhane/download karane ka kaam controller karega, authorization ke baad.",
+   "code": [
+    {
+     "file": "upload (private)",
+     "lang": "php",
+     "code": "$path = $request->file('invoice')->store(\"invoices/{$request->user()->id}\");\n// disk nahi diya to default `local` (private)\n\nInvoice::create([\n    'user_id' => $request->user()->id,\n    'path' => $path,\n    'original_name' => $request->file('invoice')->getClientOriginalName(),\n]);\n"
+    }
+   ],
+   "explain": [
+    "Disk na dene par default disk (`local`, private) use hota hai.",
+    "URL nahi hota, isliye user seedha file nahi khol sakta."
+   ]
+  },
+  {
+   "heading": "Real-world example: Authorize karke download",
+   "body": "Sirf owner (ya admin) invoice download kar sake. Policy se check karo aur `Storage::download` se bhejo.",
+   "code": [
+    {
+     "file": "routes/web.php",
+     "lang": "php",
+     "code": "Route::get('/invoices/{invoice}/download', [InvoiceController::class, 'download'])\n    ->middleware('auth')\n    ->name('invoices.download');\n"
+    },
+    {
+     "file": "app/Http/Controllers/InvoiceController.php",
+     "lang": "php",
+     "code": "use Illuminate\\Support\\Facades\\Gate;\nuse Illuminate\\Support\\Facades\\Storage;\n\npublic function download(Invoice $invoice)\n{\n    Gate::authorize('view', $invoice);\n\n    abort_if(Storage::missing($invoice->path), 404);\n\n    return Storage::download($invoice->path, \"invoice-{$invoice->id}.pdf\");\n}\n\npublic function preview(Invoice $invoice)\n{\n    Gate::authorize('view', $invoice);\n\n    return Storage::response($invoice->path);   // browser mein dikhao (inline)\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`Storage::download($path, $name)` – file download karwata hai, `$name` user ko dikhne wala naam.",
+    "`Storage::response($path)` – browser mein dikhata hai (PDF/image preview).",
+    "Policy `view` (Module 12) bina check ke koi bhi invoice id badal kar doosre ki file nahi khol sakta."
+   ]
+  },
+  {
+   "heading": "Temporary URLs aur signed routes",
+   "body": "Kabhi ek kaafi der ka link chahiye jo kuch minute baad khatam ho jaaye (jaise email mein download link). Docs ke hisaab se `Storage::temporaryUrl()` `s3` aur `local` drivers dono ke liye kaam karta hai.",
+   "code": [
+    {
+     "file": "temporary URL",
+     "lang": "php",
+     "code": "$url = Storage::disk('s3')->temporaryUrl(\n    $invoice->path,\n    now()->addMinutes(10)\n);\n"
+    },
+    {
+     "file": "signed route (kisi bhi disk ke liye)",
+     "lang": "php",
+     "code": "use Illuminate\\Support\\Facades\\URL;\n\n$url = URL::temporarySignedRoute(\n    'invoices.shared',\n    now()->addMinutes(15),\n    ['invoice' => $invoice->id]\n);\n\nRoute::get('/shared/invoices/{invoice}', [InvoiceController::class, 'shared'])\n    ->name('invoices.shared')\n    ->middleware('signed');\n"
+    }
+   ],
+   "explain": [
+    "S3 par `temporaryUrl` pre-signed link deta hai jo expire ho jaata hai.",
+    "Local disk par temporary URL ke liye config (docs mein `serve` option aur `buildTemporaryUrlsUsing`) dekhni padti hai, isliye apne version ke docs padho.",
+    "Signed route kisi bhi disk ke saath chalta hai aur `signed` middleware link ke signature aur expiry check karta hai."
+   ],
+   "callout": {
+    "kind": "tip",
+    "text": "Decision: sabko dikhane wali files (product images) -> `public` disk. Sirf kuch logon ke liye -> `local` + authorize karke controller se. Kuch der ke liye link -> temporary/signed URL."
+   }
+  },
+  {
+   "heading": "Security checklist (uploads)",
+   "body": "- File type server par validate karo (`File::image()`, `mimes`), size limit lagao.\n- Original naam par bharosa nahi, `store()` ka random naam.\n- Uploaded files ko aisi jagah mat rakho jahan server unhe PHP ki tarah chalaye.\n- SVG ko XSS risk ki wajah se tabhi allow karo jab sanitize karo.\n- Private files par authorization (Policy), public URL nahi.\n- Download par `Content-Disposition` aur sahi file name do.\n- Virus scan zaroori ho to alag service use karo."
+  }
+ ],
+ "versionDiff": {
+  "heading": "Private files aur temporary URLs: Laravel 11, 12 aur 13",
+  "intro": "`Storage::download`, `Storage::response` aur signed routes teeno versions mein same hain.",
+  "items": {
+   "11": "Local private disk (`storage/app/private`), `Storage::download()`, `temporarySignedRoute`. Local temporary URLs ke liye apne 11.x patch ke docs dekho.",
+   "12": "Same as 11.",
+   "13": "13 docs ke hisaab se `temporaryUrl()` `local` aur `s3` dono ke liye. Config (`serve`, `buildTemporaryUrlsUsing`) docs mein hai."
+  }
+ },
+ "errors": [
+  {
+   "error": "403 / file nahi khul rahi par database mein path hai",
+   "cause": "Private disk ki file ka seedha URL nahi hota.",
+   "fix": "Controller route se `Storage::download()`/`response()` do."
+  },
+  {
+   "error": "Doosre user ki invoice id badal ke khul gayi",
+   "cause": "Controller mein authorization nahi.",
+   "fix": "`Gate::authorize('view', $invoice)` lagao (IDOR bug)."
+  },
+  {
+   "error": "Invalid signature (403) signed route par",
+   "cause": "Link expire ho gaya, ya URL badla gaya, ya `APP_URL` galat.",
+   "fix": "Naya link banao aur `.env` ka `APP_URL` check karo."
+  }
+ ],
+ "debug": {
+  "body": "File sach mein disk par hai ya nahi aur path sahi hai ya nahi dekho.",
+  "code": [
+   {
+    "file": "Tinker",
+    "lang": "php",
+    "code": "$i = App\\Models\\Invoice::first();\nStorage::exists($i->path);\nStorage::path($i->path);   // asli server path\n"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Private download banao:",
+  "tasks": [
+   "Invoice upload `local` (private) disk par karo",
+   "Download route par `auth` middleware aur policy `view` lagao",
+   "`Storage::download` aur `Storage::response` dono try karo",
+   "`temporarySignedRoute` se 15 minute ka link banao aur expire hone par 403 dekho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Private files kaunsi disk par rakhte hain?",
+   "options": [
+    "public",
+    "local (default)",
+    "koi bhi",
+    "Browser mein"
+   ],
+   "answer": 1,
+   "why": "`local` disk web se seedha nahi khulti."
+  },
+  {
+   "q": "Authorize karke file dene ke liye kya use karte hain?",
+   "options": [
+    "Seedha URL",
+    "Controller + `Storage::download()`/`response()`",
+    "`public/` folder",
+    "`asset()`"
+   ],
+   "answer": 1,
+   "why": "Controller mein authorize karke file stream karte hain."
+  },
+  {
+   "q": "Signed URL kya batata hai?",
+   "options": [
+    "Hamesha chalega",
+    "Signature aur expiry ke saath, badalne par fail",
+    "Sirf images ke liye",
+    "Sirf S3 ke liye"
+   ],
+   "answer": 1,
+   "why": "Signed URL ko badla nahi ja sakta aur expire ho sakta hai."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Private file kaise serve karte hain?",
+   "a": "`local` disk par rakhke controller mein authorize karke `Storage::download()` ya `response()` se."
+  },
+  {
+   "q": "Temporary URL aur signed route mein kya farak?",
+   "a": "`Storage::temporaryUrl()` storage-level pre-signed URL deta hai (S3/local). Signed route Laravel route ko signature se protect karta hai, kisi bhi disk ke saath."
+  },
+  {
+   "q": "IDOR bug kya hota hai?",
+   "a": "Insecure Direct Object Reference: id badalne par doosre ka record/file khul jaana. Policy se rokte hain."
+  },
+  {
+   "q": "Uploads mein security ke liye kya dhyan rakhte ho?",
+   "a": "Server-side validation, random naam, executable na hona, SVG careful, authorization aur size limits."
+  },
+  {
+   "q": "`download` aur `response` mein farak?",
+   "a": "`download` file save karwata hai, `response` browser mein dikhata hai (inline)."
+  }
+ ],
+ "summary": [
+  "Private files `local` disk par, controller se authorize karke do.",
+  "`Storage::download()` aur `response()`.",
+  "Temporary/signed URLs expire hone wale links ke liye.",
+  "Policy ke bina id badalna IDOR bug hai.",
+  "Upload security checklist follow karo."
+ ]
+}

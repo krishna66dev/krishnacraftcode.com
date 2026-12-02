@@ -1,0 +1,136 @@
+{
+ "mcq": [
+  {
+   "q": "Upload form ke liye kya zaroori hai?",
+   "options": [
+    "method=\"GET\"",
+    "`enctype=\"multipart/form-data\"`",
+    "Sirf `@csrf`",
+    "JavaScript"
+   ],
+   "answer": 1,
+   "why": "Bina `enctype` ke file server tak nahi pahunchti."
+  },
+  {
+   "q": "Public disk ki files browser mein dikhane ke liye kya chalate hain?",
+   "options": [
+    "php artisan serve",
+    "`php artisan storage:link`",
+    "php artisan migrate",
+    "npm run build"
+   ],
+   "answer": 1,
+   "why": "`storage:link` symlink banata hai."
+  },
+  {
+   "q": "Laravel 11+ mein `local` disk ka root kya hai?",
+   "options": [
+    "`storage/app`",
+    "`storage/app/private`",
+    "`public`",
+    "`storage/public`"
+   ],
+   "answer": 1,
+   "why": "13 docs ke hisaab se `storage/app/private`."
+  },
+  {
+   "q": "Database mein kya rakhna chahiye?",
+   "options": [
+    "Poora URL",
+    "File ka path",
+    "File ka content",
+    "Sirf naam"
+   ],
+   "answer": 1,
+   "why": "Path, URL accessor se."
+  },
+  {
+   "q": "Private file authorize karke kaise dete hain?",
+   "options": [
+    "Seedha URL",
+    "Controller + `Storage::download()`",
+    "`public/` mein",
+    "`asset()`"
+   ],
+   "answer": 1,
+   "why": "Controller mein authorize karke stream."
+  },
+  {
+   "q": "Test mein fake disk kaise lete hain?",
+   "options": [
+    "Storage::mock()",
+    "`Storage::fake('public')`",
+    "Storage::test()",
+    "`fake()`"
+   ],
+   "answer": 1,
+   "why": "`Storage::fake('disk')`."
+  }
+ ],
+ "assignments": [
+  {
+   "title": "Profile photo feature",
+   "level": "Intermediate",
+   "brief": "Photo upload, replace aur delete banao.",
+   "tasks": [
+    "Upload form (`enctype`) aur `File::image()->max(2 * 1024)` validation",
+    "`store('photos', 'public')` se save aur `users.photo_path` mein path",
+    "`photo_url` accessor aur default avatar",
+    "Replace par purani file delete (naya pehle save)"
+   ],
+   "explain": "Path database mein, URL accessor se; naya pehle save, phir purana delete.",
+   "solution": [
+    {
+     "file": "controller",
+     "lang": "php",
+     "code": "$newPath = $request->file('photo')->store('photos', 'public');\n$oldPath = $user->photo_path;\n\n$user->photo_path = $newPath;\n$user->save();\n\nif ($oldPath) {\n    Storage::disk('public')->delete($oldPath);\n}\n"
+    }
+   ]
+  },
+  {
+   "title": "Private invoices",
+   "level": "Intermediate",
+   "brief": "Invoices private rakho aur authorize karke download do.",
+   "tasks": [
+    "Invoice upload `local` (private) disk par karo",
+    "Download route par `auth` aur Policy `view`",
+    "`Storage::download` se download, `response` se preview",
+    "`temporarySignedRoute` se 15 minute ka link banao"
+   ],
+   "explain": "Private files ka seedha URL nahi hota, controller authorize karke deta hai.",
+   "solution": [
+    {
+     "file": "controller",
+     "lang": "php",
+     "code": "public function download(Invoice $invoice)\n{\n    Gate::authorize('view', $invoice);\n\n    return Storage::download($invoice->path, \"invoice-{$invoice->id}.pdf\");\n}\n"
+    }
+   ]
+  }
+ ],
+ "interview": [
+  {
+   "q": "How do you handle file uploads in Laravel?",
+   "a": "Form mein `multipart/form-data`, `$request->file()`, validate, `store()` se disk par, path database mein."
+  },
+  {
+   "q": "What is the difference between local and public disks?",
+   "a": "`local` private (`storage/app/private`), `public` (`storage/app/public`) `storage:link` symlink ke saath web par."
+  },
+  {
+   "q": "What does php artisan storage:link do?",
+   "a": "`public/storage` se `storage/app/public` ka symbolic link banata hai."
+  },
+  {
+   "q": "How do you serve private files?",
+   "a": "`local` disk par rakhke controller mein authorize karke `Storage::download()`/`response()`, ya temporary/signed URL."
+  },
+  {
+   "q": "Why not trust the client filename?",
+   "a": "User control mein hai aur malicious ho sakta hai; `hashName()`/`store()` ka random naam use karte hain."
+  },
+  {
+   "q": "How do you test file uploads?",
+   "a": "`Storage::fake('disk')`, `UploadedFile::fake()->image()`, aur `assertExists`."
+  }
+ ]
+}
