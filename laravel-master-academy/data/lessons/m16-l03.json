@@ -1,0 +1,208 @@
+{
+ "id": "m16-l03",
+ "title": "Token Abilities aur Products API ko Protect karna",
+ "minutes": 45,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Token abilities (scopes jaisi) samajhna",
+  "`createToken` mein abilities dena aur `tokenCan()` se check karna",
+  "`abilities` / `ability` middleware alias lagana",
+  "Abilities aur Policies ka farak jaanna",
+  "Sanctum tests (`Sanctum::actingAs`) likhna"
+ ],
+ "prerequisites": [
+  "Sanctum API Tokens (m16-l02)",
+  "Authorization (Module 12)"
+ ],
+ "sections": [
+  {
+   "heading": "Abilities kya hain?",
+   "body": "Token ko sirf zaroori kaam ki ijaazat dena chahiye. Sanctum mein ye **abilities** hain, jo OAuth ke scopes jaisi hain. Jaise: `products:read` aur `products:write`.",
+   "code": [
+    {
+     "file": "login mein abilities dena",
+     "lang": "php",
+     "code": "$abilities = $user->isAdmin()\n    ? ['products:read', 'products:write']\n    : ['products:read'];\n\nreturn $user->createToken($data['device_name'], $abilities)->plainTextToken;\n"
+    },
+    {
+     "file": "controller mein check",
+     "lang": "php",
+     "code": "if ($request->user()->tokenCan('products:write')) {\n    // is token ko likhne ki ijaazat hai\n}\n\nabort_unless($request->user()->tokenCan('products:write'), 403);\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`createToken(name, abilities)` – doosra argument abilities ki array (docs ke hisaab se).",
+    "`tokenCan('ability')` – current token ke paas yeh ability hai ya nahi.",
+    "Docs ke hisaab se agar request tumhare first-party SPA (session auth) se ho to `tokenCan` hamesha `true` deta hai."
+   ]
+  },
+  {
+   "heading": "Real-world example: Middleware se protect",
+   "body": "Middleware aliases `bootstrap/app.php` mein register karo, phir routes par lagao: `abilities` (sab chahiye) aur `ability` (koi ek chahiye).",
+   "code": [
+    {
+     "file": "bootstrap/app.php",
+     "lang": "php",
+     "code": "use Laravel\\Sanctum\\Http\\Middleware\\CheckAbilities;\nuse Laravel\\Sanctum\\Http\\Middleware\\CheckForAnyAbility;\n\n->withMiddleware(function (Middleware $middleware) {\n    $middleware->alias([\n        'abilities' => CheckAbilities::class,\n        'ability'   => CheckForAnyAbility::class,\n    ]);\n})\n",
+     "editable": true
+    },
+    {
+     "file": "routes/api.php",
+     "lang": "php",
+     "code": "Route::prefix('v1')->name('api.v1.')->group(function () {\n    // Public: sirf padhna\n    Route::apiResource('products', ProductApiController::class)->only(['index', 'show']);\n\n    // Protected: token + products:write ability\n    Route::apiResource('products', ProductApiController::class)\n        ->except(['index', 'show'])\n        ->middleware(['auth:sanctum', 'abilities:products:write']);\n});\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`abilities:products:write` – token ke paas yeh ability honi chahiye (saari listed abilities).",
+    "`ability:a,b` – listed mein se koi ek ho to bhi chalega.",
+    "Token mein ability na ho to 403 milta hai, token hi na ho to 401."
+   ]
+  },
+  {
+   "heading": "Abilities aur Policies saath saath",
+   "body": "Dono alag sawaal poochte hain:\n\n- **Token ability**: *is token ko yeh kaam karne ki ijaazat di gayi hai?* (client ki limit)\n- **Policy**: *yeh user is record par yeh kaam kar sakta hai?* (user ke rights)\n\nSahi security dono chahti hai.",
+   "code": [
+    {
+     "file": "ProductApiController::update()",
+     "lang": "php",
+     "code": "public function update(UpdateProductRequest $request, Product $product)\n{\n    // Policy: kya yeh user is product ko badal sakta hai? (Module 12)\n    Gate::authorize('update', $product);\n\n    $product->update($request->validated());\n\n    return new ProductResource($product->load('category'));\n}\n"
+    }
+   ],
+   "callout": {
+    "kind": "tip",
+    "text": "Route par `abilities:products:write` token ko roke, `Gate::authorize('update', $product)` user ko roke. Ek bina doosre ke kaafi nahi."
+   }
+  },
+  {
+   "heading": "Sanctum ke tests",
+   "body": "Tests mein asli token banane ki jagah `Sanctum::actingAs()`:",
+   "code": [
+    {
+     "file": "tests/Feature/ProductApiAuthTest.php",
+     "lang": "php",
+     "code": "use App\\Models\\Product;\nuse App\\Models\\User;\nuse Laravel\\Sanctum\\Sanctum;\n\npublic function test_guest_cannot_create_product(): void\n{\n    $this->postJson('/api/v1/products', [])->assertUnauthorized();   // 401\n}\n\npublic function test_token_without_ability_is_forbidden(): void\n{\n    Sanctum::actingAs(User::factory()->create(), ['products:read']);\n\n    $this->postJson('/api/v1/products', [])->assertForbidden();      // 403\n}\n\npublic function test_token_with_ability_can_create(): void\n{\n    Sanctum::actingAs(User::factory()->create(), ['products:write']);\n\n    $this->postJson('/api/v1/products', [])->assertUnprocessable();  // 422 (validation tak pahunch gaya)\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`Sanctum::actingAs($user, ['abilities'])` us user aur abilities ke saath authenticated request banata hai.",
+    "401 = token nahi, 403 = token hai par ability nahi, 422 = ijaazat mil gayi, ab validation."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Abilities: Laravel 11, 12 aur 13",
+  "intro": "`abilities`/`ability` middleware aur `tokenCan` teeno versions mein same hain.",
+  "items": {
+   "11": "11 docs mein middleware alias `bootstrap/app.php` ke `withMiddleware()` mein `CheckAbilities` aur `CheckForAnyAbility` se.",
+   "12": "Same as 11.",
+   "13": "Same as 11."
+  }
+ },
+ "errors": [
+  {
+   "error": "Target class [abilities] does not exist",
+   "cause": "Middleware alias `bootstrap/app.php` mein register nahi kiya.",
+   "fix": "`$middleware->alias(['abilities' => CheckAbilities::class, ...])` jodo."
+  },
+  {
+   "error": "403 (token sahi hai par action nahi ho raha)",
+   "cause": "Token mein `products:write` ability nahi di thi.",
+   "fix": "Naya token `createToken(name, ['products:write'])` banao."
+  },
+  {
+   "error": "Token ke ability hone par bhi doosre ka product badal diya",
+   "cause": "Policy/ownership check nahi lagaya (sirf ability dekhi).",
+   "fix": "`Gate::authorize('update', $product)` bhi lagao."
+  }
+ ],
+ "debug": {
+  "body": "Token ki abilities Tinker/DB mein dekho.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan tinker\n>>> App\\Models\\User::first()->tokens->pluck('name', 'abilities')"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Products API ko protect karo:",
+  "tasks": [
+   "Middleware aliases `abilities` aur `ability` register karo",
+   "Products ke `index`/`show` public, baaki `auth:sanctum` + `abilities:products:write`",
+   "Login par admin ko write aur normal user ko sirf read ability do",
+   "`Sanctum::actingAs` ke saath 401, 403 aur 422 tests likho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Token ability ka kaam?",
+   "options": [
+    "User ka password",
+    "Token ko sirf zaroori kaam ki ijaazat dena",
+    "Rate limit",
+    "Cache"
+   ],
+   "answer": 1,
+   "why": "Abilities token ki limit batati hain."
+  },
+  {
+   "q": "Token ke bina protected route par kya milta hai?",
+   "options": [
+    "200",
+    "401",
+    "403",
+    "422"
+   ],
+   "answer": 1,
+   "why": "401 Unauthenticated."
+  },
+  {
+   "q": "Ability aur Policy mein farak?",
+   "options": [
+    "Same",
+    "Ability token ki limit, Policy user ke record par rights",
+    "Policy token ki",
+    "Koi nahi"
+   ],
+   "answer": 1,
+   "why": "Dono alag sawaal, dono chahiye."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Sanctum abilities kya hain?",
+   "a": "Token ko diye gaye string permissions (OAuth scopes jaise), `createToken(name, abilities)` se, aur `tokenCan()` ya `abilities:` middleware se check."
+  },
+  {
+   "q": "`abilities` aur `ability` middleware mein farak?",
+   "a": "`abilities` mein listed saari abilities chahiye. `ability` mein koi ek bhi chalega."
+  },
+  {
+   "q": "Token ability aur Policy dono kyun?",
+   "a": "Ability token ki limit (client ko kitna access), Policy user ke us record par rights."
+  },
+  {
+   "q": "Sanctum API ko test kaise karte hain?",
+   "a": "`Sanctum::actingAs($user, ['abilities'])` ke saath `getJson/postJson`."
+  },
+  {
+   "q": "401 aur 403 mein farak?",
+   "a": "401: authenticate nahi (token nahi). 403: authenticate hai par ijaazat nahi."
+  }
+ ],
+ "summary": [
+  "Abilities = token ki limit: `createToken(name, ['a','b'])`, `tokenCan()`.",
+  "Middleware aliases `abilities` aur `ability` `bootstrap/app.php` mein.",
+  "Public reads, protected writes.",
+  "Ability (token) + Policy (user/record) dono lagao.",
+  "Tests: `Sanctum::actingAs`, 401/403/422."
+ ]
+}

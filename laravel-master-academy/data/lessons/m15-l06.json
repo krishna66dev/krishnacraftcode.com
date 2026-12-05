@@ -1,0 +1,178 @@
+{
+ "id": "m15-l06",
+ "title": "Mini Project: Products API aur Tests",
+ "minutes": 50,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Poora Products API ek saath jodna",
+  "`getJson`, `postJson`, `putJson`, `deleteJson` se tests likhna",
+  "`assertJsonStructure`, `assertJsonPath`, `assertCreated`, `assertNoContent` jaise assertions use karna",
+  "422 aur 404 cases test karna"
+ ],
+ "prerequisites": [
+  "Filtering, Sorting, Versioning aur Rate Limiting (m15-l05)",
+  "Testing basics (m09-l05)"
+ ],
+ "sections": [
+  {
+   "heading": "Project ka structure",
+   "body": "Is mini project mein jo bana hai woh ek saath dekhte hain:\n\n- `routes/api.php`: `v1` prefix, `throttle:api`, `apiResource('products')`.\n- `ProductApiController` (5 methods), `ProductResource`, `StoreProductRequest`, `UpdateProductRequest`.\n- Exception handling: `/api/*` par JSON errors.\n- Tests: har endpoint ke liye success aur failure."
+  },
+  {
+   "heading": "Routes aur factory",
+   "body": "Tests ke liye factory mein `category_id` ka relationship hona chahiye:",
+   "code": [
+    {
+     "file": "routes/api.php",
+     "lang": "php",
+     "code": "Route::prefix('v1')->name('api.v1.')->middleware('throttle:api')->group(function () {\n    Route::apiResource('products', ProductApiController::class);\n});\n"
+    },
+    {
+     "file": "database/factories/ProductFactory.php",
+     "lang": "php",
+     "code": "public function definition(): array\n{\n    return [\n        'category_id' => Category::factory(),\n        'name' => fake()->words(3, true),\n        'sku' => strtoupper(fake()->unique()->bothify('??-####')),\n        'price' => fake()->randomFloat(2, 99, 9999),\n        'stock' => fake()->numberBetween(0, 100),\n        'is_active' => true,\n    ];\n}\n"
+    }
+   ]
+  },
+  {
+   "heading": "Real-world example: Feature tests",
+   "body": "API tests mein JSON helper methods (`getJson`, `postJson`...) use hote hain. Ye `Accept: application/json` apne aap bhejte hain.",
+   "code": [
+    {
+     "file": "tests/Feature/ProductApiTest.php",
+     "lang": "php",
+     "code": "<?php\n\nnamespace Tests\\Feature;\n\nuse App\\Models\\Category;\nuse App\\Models\\Product;\nuse Illuminate\\Foundation\\Testing\\RefreshDatabase;\nuse Tests\\TestCase;\n\nclass ProductApiTest extends TestCase\n{\n    use RefreshDatabase;\n\n    public function test_it_lists_products_with_pagination(): void\n    {\n        Product::factory()->count(3)->create();\n\n        $this->getJson('/api/v1/products')\n            ->assertOk()\n            ->assertJsonCount(3, 'data')\n            ->assertJsonStructure([\n                'data' => [['id', 'name', 'price', 'category']],\n                'links',\n                'meta',\n            ]);\n    }\n\n    public function test_it_shows_one_product(): void\n    {\n        $product = Product::factory()->create(['name' => 'Wireless Mouse']);\n\n        $this->getJson(\"/api/v1/products/{$product->id}\")\n            ->assertOk()\n            ->assertJsonPath('data.name', 'Wireless Mouse');\n    }\n\n    public function test_it_creates_a_product(): void\n    {\n        $category = Category::factory()->create();\n\n        $this->postJson('/api/v1/products', [\n            'category_id' => $category->id,\n            'name' => 'Keyboard',\n            'sku' => 'K-1',\n            'price' => 1499,\n            'stock' => 5,\n        ])\n            ->assertCreated()\n            ->assertJsonPath('data.sku', 'K-1');\n\n        $this->assertDatabaseHas('products', ['sku' => 'K-1']);\n    }\n\n    public function test_it_validates_input(): void\n    {\n        $this->postJson('/api/v1/products', [])\n            ->assertUnprocessable()\n            ->assertJsonValidationErrors(['name', 'price', 'sku']);\n    }\n\n    public function test_it_returns_404_for_missing_product(): void\n    {\n        $this->getJson('/api/v1/products/9999')\n            ->assertNotFound();\n    }\n\n    public function test_it_updates_and_deletes(): void\n    {\n        $product = Product::factory()->create();\n\n        $this->putJson(\"/api/v1/products/{$product->id}\", [\n            'category_id' => $product->category_id,\n            'name' => 'Updated',\n            'sku' => $product->sku,\n            'price' => 100,\n            'stock' => 1,\n        ])->assertOk()->assertJsonPath('data.name', 'Updated');\n\n        $this->deleteJson(\"/api/v1/products/{$product->id}\")->assertNoContent();\n        $this->assertDatabaseMissing('products', ['id' => $product->id]);\n    }\n}\n",
+     "editable": true
+    },
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan test --filter=ProductApiTest"
+    }
+   ],
+   "explain": [
+    "`assertJsonStructure` shape check karta hai, `assertJsonPath('data.name', ...)` ek value.",
+    "`assertCreated()` (201), `assertNoContent()` (204), `assertNotFound()` (404), `assertUnprocessable()` (422).",
+    "`assertJsonValidationErrors([...])` – in fields par validation error aana chahiye.",
+    "`UpdateProductRequest` ke `sku` rule mein `Rule::unique(...)->ignore($product->id)` hona chahiye, warna update test fail hoga."
+   ]
+  },
+  {
+   "heading": "Release checklist (API)",
+   "body": "Production se pehle:\n\n- Har endpoint ke liye success aur failure tests.\n- Write endpoints par authentication (Module 16) aur authorization (Module 12).\n- Sensitive fields resource mein nahi.\n- `per_page` cap, sort whitelist, rate limiting.\n- JSON errors `/api/*` par, `APP_DEBUG=false`.\n- Versioning (`/api/v1`) aur documentation (README, Postman collection ya OpenAPI).\n- N+1 check (`with()` / `whenLoaded`)."
+  }
+ ],
+ "versionDiff": {
+  "heading": "Mini project: Laravel 11, 12 aur 13",
+  "intro": "Poora API aur tests teeno versions mein same chalte hain.",
+  "items": {
+   "11": "`getJson`, `postJson`, `assertJsonPath`, `assertNoContent` sab available hain.",
+   "12": "Same as 11.",
+   "13": "Same as 11. Naye project mein test framework (PHPUnit/Pest) installer par chunna padta hai."
+  }
+ },
+ "errors": [
+  {
+   "error": "Test 422 ki jagah 302 de raha hai",
+   "cause": "`post()` use kiya, `postJson()` nahi, to request JSON nahi hai.",
+   "fix": "`postJson/getJson/putJson/deleteJson` use karo."
+  },
+  {
+   "error": "Update test par 'sku has already been taken'",
+   "cause": "Update request mein unique rule current record ignore nahi karta.",
+   "fix": "`Rule::unique('products', 'sku')->ignore($this->route('product')?->id)`."
+  },
+  {
+   "error": "Factory se category_id null/error",
+   "cause": "`ProductFactory` mein `Category::factory()` nahi.",
+   "fix": "`'category_id' => Category::factory()`."
+  }
+ ],
+ "debug": {
+  "body": "Fail hua test ka JSON response dekhne ke liye `dump()`.",
+  "code": [
+   {
+    "file": "test mein",
+    "lang": "php",
+    "code": "$response = $this->postJson('/api/v1/products', []);\n$response->dump();     // body\n$response->dumpHeaders();\n"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Poora API aur tests banao:",
+  "tasks": [
+   "`ProductApiController`, `ProductResource`, Form Requests aur `apiResource` route jodo",
+   "Factory mein `category_id` ka relationship lagao",
+   "6 tests likho: list, show, create, validation, 404, update+delete",
+   "`php artisan test --filter=ProductApiTest` chalao aur sab pass karo"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "API test mein JSON request ke liye kya use karte hain?",
+   "options": [
+    "post()",
+    "`postJson()`",
+    "send()",
+    "ajax()"
+   ],
+   "answer": 1,
+   "why": "`postJson/getJson/putJson/deleteJson`."
+  },
+  {
+   "q": "Delete ke baad kaunsa assertion?",
+   "options": [
+    "assertOk()",
+    "`assertNoContent()`",
+    "assertCreated()",
+    "assertNotFound()"
+   ],
+   "answer": 1,
+   "why": "204 No Content."
+  },
+  {
+   "q": "`assertJsonStructure` kya check karta hai?",
+   "options": [
+    "Status",
+    "JSON ka shape (keys)",
+    "Header",
+    "Cache"
+   ],
+   "answer": 1,
+   "why": "Response ke keys ka dhancha."
+  }
+ ],
+ "interview": [
+  {
+   "q": "API ko test kaise karte hain?",
+   "a": "`getJson/postJson/putJson/deleteJson` se requests, aur `assertOk`, `assertCreated`, `assertJsonPath`, `assertJsonStructure` jaise assertions."
+  },
+  {
+   "q": "422 ko test kaise karte hain?",
+   "a": "`postJson` se galat data, `assertUnprocessable()` aur `assertJsonValidationErrors([...])`."
+  },
+  {
+   "q": "API release se pehle kya check karte ho?",
+   "a": "Tests, authentication/authorization, rate limiting, error format, versioning, aur documentation."
+  },
+  {
+   "q": "Factory mein relationship kaise dete hain?",
+   "a": "`'category_id' => Category::factory()`."
+  },
+  {
+   "q": "`assertJsonPath` kya karta hai?",
+   "a": "JSON ke ek path (jaise `data.name`) ki value check karta hai."
+  }
+ ],
+ "summary": [
+  "Poora API: routes (v1, throttle), controller, resource, Form Requests, JSON errors.",
+  "`getJson/postJson/putJson/deleteJson` se tests.",
+  "`assertOk/Created/NoContent/NotFound/Unprocessable`, `assertJsonPath`, `assertJsonStructure`.",
+  "Release checklist: auth, rate limit, sort whitelist, `APP_DEBUG=false`, docs.",
+  "Module 16 mein authentication (Sanctum) jodenge."
+ ]
+}

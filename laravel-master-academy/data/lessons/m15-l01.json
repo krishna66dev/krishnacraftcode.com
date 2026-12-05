@@ -1,0 +1,216 @@
+{
+ "id": "m15-l01",
+ "title": "REST Concepts aur API Routes (install:api)",
+ "minutes": 35,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "API kya hai aur REST ke basic rules samajhna",
+  "HTTP methods aur status codes ka sahi use jaanna",
+  "`php artisan install:api` se API setup karna",
+  "`routes/api.php` aur `/api` prefix samajhna",
+  "`Route::apiResource` se API routes banana"
+ ],
+ "prerequisites": [
+  "Routing and Controllers (Module 04)",
+  "Middleware (Module 13)"
+ ],
+ "sections": [
+  {
+   "heading": "API kya hai?",
+   "body": "API (Application Programming Interface) ek aisa darwaza hai jisse koi aur program (mobile app, React/Vue frontend, doosri service) tumhare data se baat kar sake. Web pages HTML dete hain. API **JSON** deta hai. Ek hi Laravel backend website, Android app aur iOS app teeno ko data de sakta hai.",
+   "callout": {
+    "kind": "tip",
+    "text": "Web route = browser ke liye HTML page. API route = program ke liye JSON data."
+   }
+  },
+  {
+   "heading": "REST ke rules (seedhi bhasha mein)",
+   "body": "REST ek style hai jisme har cheez ek **resource** hoti hai (products, users) aur uska ek URL hota hai. Kaam HTTP method se tay hota hai:",
+   "code": [
+    {
+     "file": "REST ka mapping",
+     "lang": "text",
+     "code": "GET     /api/v1/products          -> saare products (list)\nPOST    /api/v1/products          -> naya product banao\nGET     /api/v1/products/5        -> ek product dikhao\nPUT     /api/v1/products/5        -> poora product update karo\nPATCH   /api/v1/products/5        -> kuch fields update karo\nDELETE  /api/v1/products/5        -> product delete karo\n"
+    }
+   ],
+   "explain": [
+    "URL mein **noun** (products), kaam ka verb HTTP method mein.",
+    "Plural naam use karo: `/products`, `/orders`.",
+    "Har request **stateless** hoti hai: server ko pichhli request yaad nahi rehti, isliye har request mein zaroori info (token) deni padti hai."
+   ]
+  },
+  {
+   "heading": "Sahi status codes",
+   "body": "Response ka status code batata hai kya hua. Sahi code dene se client ka kaam aasan ho jaata hai:",
+   "code": [
+    {
+     "file": "aam status codes",
+     "lang": "text",
+     "code": "200 OK              -> sab theek (GET, PUT, PATCH)\n201 Created         -> naya resource ban gaya (POST)\n204 No Content      -> kaam ho gaya, body nahi (DELETE)\n400 Bad Request     -> request hi galat hai\n401 Unauthorized    -> login/token nahi hai\n403 Forbidden       -> login hai par ijaazat nahi\n404 Not Found       -> resource nahi mila\n422 Unprocessable   -> validation fail\n429 Too Many Req.   -> rate limit paar\n500 Server Error    -> server mein bug\n"
+    }
+   ]
+  },
+  {
+   "heading": "Real-world example: API setup (install:api)",
+   "body": "Laravel 11+ ke naye project mein `routes/api.php` default nahi hota. Ek command se aata hai:",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan install:api"
+    },
+    {
+     "file": "routes/api.php",
+     "lang": "php",
+     "code": "<?php\n\nuse Illuminate\\Http\\Request;\nuse Illuminate\\Support\\Facades\\Route;\n\nRoute::get('/ping', fn () => ['status' => 'ok', 'time' => now()->toIso8601String()]);\n\nRoute::get('/user', function (Request $request) {\n    return $request->user();\n})->middleware('auth:sanctum');\n",
+     "editable": true
+    },
+    {
+     "file": "terminal (test)",
+     "lang": "bash",
+     "code": "curl -i -H \"Accept: application/json\" http://localhost:8000/api/ping"
+    }
+   ],
+   "explain": [
+    "`install:api` `routes/api.php` banata hai, `/api` prefix ke saath use register karta hai, aur API authentication ke liye Sanctum aur zaroori migration bhi jodta hai (Sanctum Module 16 mein).",
+    "`routes/api.php` ke routes par `web` ki jagah `api` middleware group lagta hai: sessions aur CSRF nahi, throttling aur bindings hain.",
+    "Hamesha `Accept: application/json` header bhejo, taaki errors bhi JSON mein aayein (redirect nahi)."
+   ]
+  },
+  {
+   "heading": "apiResource",
+   "body": "Products ke 5 API routes (index, store, show, update, destroy) ek line mein. `create` aur `edit` (HTML form wale) nahi bante.",
+   "code": [
+    {
+     "file": "routes/api.php",
+     "lang": "php",
+     "code": "use App\\Http\\Controllers\\Api\\ProductApiController;\n\nRoute::prefix('v1')->name('api.v1.')->group(function () {\n    Route::apiResource('products', ProductApiController::class);\n});\n",
+     "editable": true
+    },
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan make:controller Api/ProductApiController --api --model=Product\nphp artisan route:list --path=api"
+    }
+   ],
+   "explain": [
+    "`prefix('v1')` – URL `/api/v1/products` ban jaata hai (versioning ke liye, lesson 05).",
+    "`name('api.v1.')` – route ke naam web ke naamon se nahi takrate (`api.v1.products.index`).",
+    "`--api` flag `create` aur `edit` ke bina controller banata hai."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "API setup: Laravel 10 vs 11, 12, 13",
+  "intro": "`routes/api.php` Laravel 11 se default nahi hota. `install:api` use karo.",
+  "items": {
+   "11": "`php artisan install:api` `routes/api.php`, Sanctum aur migration setup karta hai (Laravel 10 tak `api.php` pehle se hota tha).",
+   "12": "Same as 11.",
+   "13": "Same as 11. 13 ke structure docs mein bhi `api.php` `install:api` se hi aata hai."
+  }
+ },
+ "errors": [
+  {
+   "error": "404 on /api/ping",
+   "cause": "`routes/api.php` register nahi hai (`install:api` nahi chala) ya URL mein `/api` prefix nahi.",
+   "fix": "`php artisan install:api` chalao aur `php artisan route:list --path=api` se check karo."
+  },
+  {
+   "error": "API par HTML/redirect aa raha hai (login page)",
+   "cause": "Request mein `Accept: application/json` header nahi.",
+   "fix": "Header bhejo (curl `-H`, Postman, ya `getJson` tests mein)."
+  },
+  {
+   "error": "419 Page Expired on API POST",
+   "cause": "Request web route par gayi (CSRF lagta hai), api route par nahi.",
+   "fix": "API ke routes `routes/api.php` mein rakho (URL `/api/...`)."
+  }
+ ],
+ "debug": {
+  "body": "API routes aur middleware `route:list` se dekho; response curl se.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan route:list --path=api -v\ncurl -i -H \"Accept: application/json\" http://localhost:8000/api/v1/products"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "API shuru karo:",
+  "tasks": [
+   "`php artisan install:api` chalao aur `routes/api.php` kholo",
+   "`/api/ping` route banao aur curl se test karo",
+   "`Route::apiResource('products', ...)` v1 prefix ke saath lagao",
+   "`route:list --path=api` mein 5 routes dekho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Naya resource banane ke liye kaunsa HTTP method aur status code?",
+   "options": [
+    "GET aur 200",
+    "POST aur 201",
+    "PUT aur 204",
+    "DELETE aur 404"
+   ],
+   "answer": 1,
+   "why": "POST se create, 201 Created."
+  },
+  {
+   "q": "`install:api` kya karta hai?",
+   "options": [
+    "Sirf route file",
+    "`routes/api.php`, Sanctum aur zaroori migration setup",
+    "Database seed",
+    "Tests"
+   ],
+   "answer": 1,
+   "why": "API routes aur authentication ka setup."
+  },
+  {
+   "q": "API par errors bhi JSON mein paane ke liye kya bhejna chahiye?",
+   "options": [
+    "Cookie",
+    "`Accept: application/json` header",
+    "CSRF token",
+    "Kuch nahi"
+   ],
+   "answer": 1,
+   "why": "Accept header se Laravel JSON errors deta hai."
+  }
+ ],
+ "interview": [
+  {
+   "q": "REST kya hai?",
+   "a": "Resource-based architecture style jahan har resource ka URL hota hai aur kaam HTTP methods (GET, POST, PUT/PATCH, DELETE) se tay hota hai."
+  },
+  {
+   "q": "201, 204 aur 422 kab dete hain?",
+   "a": "201 naya resource bane par, 204 delete jaisi body-less success par, 422 validation fail par."
+  },
+  {
+   "q": "Web aur API routes mein kya farak hai?",
+   "a": "Web: sessions, CSRF, HTML. API: stateless JSON, throttling, token auth, `/api` prefix."
+  },
+  {
+   "q": "Laravel 11+ mein API kaise enable karte hain?",
+   "a": "`php artisan install:api`."
+  },
+  {
+   "q": "`apiResource` aur `resource` mein farak?",
+   "a": "`apiResource` `create` aur `edit` (HTML form wale) routes nahi banata."
+  }
+ ],
+ "summary": [
+  "API JSON deta hai, REST mein resource + HTTP method.",
+  "Sahi status codes: 200, 201, 204, 401, 403, 404, 422, 429.",
+  "`php artisan install:api` se `routes/api.php`, `/api` prefix, Sanctum.",
+  "`Route::apiResource` 5 routes, `prefix('v1')` versioning ke liye.",
+  "Hamesha `Accept: application/json`."
+ ]
+}

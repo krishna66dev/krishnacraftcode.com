@@ -1,0 +1,201 @@
+{
+ "id": "m17-l04",
+ "title": "Retries, Failed Jobs aur Job Attributes",
+ "minutes": 50,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Job mein `tries`, `backoff`, `timeout` set karna",
+  "`failed()` method aur `failed_jobs` table samajhna",
+  "`queue:failed`, `queue:retry`, `queue:forget` use karna",
+  "Laravel 13 ke `#[Tries]`, `#[Backoff]`, `#[Timeout]`, `#[FailOnTimeout]` attributes jaanna",
+  "Job ko safe (idempotent) banane ke tareeke jaanna"
+ ],
+ "prerequisites": [
+  "Queue Workers chalana (m17-l03)"
+ ],
+ "sections": [
+  {
+   "heading": "Jobs fail hote hain",
+   "body": "Bahar ki service down ho, network toote, ya bug aaye: job exception de sakta hai. Laravel job ko dobara try karta hai (retry), aur sab koshishein khatam hone par use **failed** mark karke `failed_jobs` table mein rakh deta hai.",
+   "code": [
+    {
+     "file": "app/Jobs/GenerateInvoice.php",
+     "lang": "php",
+     "code": "class GenerateInvoice implements ShouldQueue\n{\n    use Queueable;\n\n    public int $tries = 3;                 // kul 3 koshish\n    public array $backoff = [10, 60];      // pehle retry se pehle 10s, phir 60s\n    public int $timeout = 30;              // ek koshish max 30s\n\n    public function __construct(public Order $order) {}\n\n    public function handle(): void\n    {\n        // kaam jo fail ho sakta hai\n    }\n\n    public function failed(?\\Throwable $exception): void\n    {\n        logger(\"Invoice fail: order {$this->order->id}: {$exception?->getMessage()}\");\n        // admin ko batao, status 'failed' karo\n    }\n}\n",
+     "variants": {
+      "11": "public int $tries = 3;\npublic array $backoff = [10, 60];\npublic int $timeout = 30;\n",
+      "12": "public int $tries = 3;\npublic array $backoff = [10, 60];\npublic int $timeout = 30;\n",
+      "13": "use Illuminate\\Queue\\Attributes\\Backoff;\nuse Illuminate\\Queue\\Attributes\\Timeout;\nuse Illuminate\\Queue\\Attributes\\Tries;\n\n#[Tries(3)]\n#[Backoff([10, 60])]\n#[Timeout(30)]\nclass GenerateInvoice implements ShouldQueue\n{\n    use Queueable;\n    // ...\n}\n"
+     },
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`$tries` – kitni baar try. `$backoff` – retry ke beech ka wait (array se har retry ka alag). Backoff na ho to retry turant hota hai.",
+    "`$timeout` – ek attempt ka max time (job-level, worker ke `--timeout` se upar rehta hai).",
+    "`failed()` – saari koshishein khatam hone par chalta hai. Yahan admin ko alert ya status update karo.",
+    "Laravel 13 docs mein yahi settings attributes se bhi hoti hain (`Illuminate\\Queue\\Attributes`). Purani properties bhi chalti hain."
+   ]
+  },
+  {
+   "heading": "Failed jobs ko manage karna",
+   "body": "Failed jobs `failed_jobs` table mein jaate hain. Ye commands kaam aati hain:",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan queue:failed                  # failed jobs ki list\nphp artisan queue:retry 5                 # ek job (id 5)\nphp artisan queue:retry all               # sab dobara\nphp artisan queue:forget 5                # ek ko list se hatao\nphp artisan queue:flush                   # sab failed jobs hata do\nphp artisan queue:prune-failed --hours=48 # 48 ghante se purane hata do\n"
+    }
+   ],
+   "explain": [
+    "`queue:retry` job ko dobara queue mein daal deta hai.",
+    "Retry se pehle wajah theek karo (bug fix, service wapas), warna wahi fail hoga.",
+    "Schedule se `queue:prune-failed` chalana achhi aadat hai (lesson 06)."
+   ]
+  },
+  {
+   "heading": "Real-world example: Payment par FailOnTimeout",
+   "body": "Payment jaisa kaam: agar job timeout hua to pata nahi paisa gaya ya nahi, ab auto-retry se double charge ho sakta hai. Laravel 13 ka `#[FailOnTimeout]` timeout par retry rok deta hai (par ye guarantee nahi ki bahar ka kaam hua ya nahi, isliye job idempotent hona chahiye).",
+   "code": [
+    {
+     "file": "app/Jobs/CapturePayment.php (Laravel 13)",
+     "lang": "php",
+     "code": "use Illuminate\\Queue\\Attributes\\FailOnTimeout;\nuse Illuminate\\Queue\\Attributes\\Timeout;\nuse Illuminate\\Queue\\Attributes\\Tries;\n\n#[Tries(3)]\n#[Timeout(20)]\n#[FailOnTimeout]\nclass CapturePayment implements ShouldQueue\n{\n    use Queueable;\n\n    public function __construct(public Order $order) {}\n\n    public function handle(): void\n    {\n        // Idempotent: dobara chalne par bhi double charge nahi\n        if ($this->order->paid_at) {\n            return;\n        }\n\n        // gateway call (idempotency key ke saath)\n    }\n}\n"
+    }
+   ],
+   "callout": {
+    "kind": "warn",
+    "text": "`#[FailOnTimeout]` sirf timeout par retry rokta hai. Exceptions par job abhi bhi `#[Tries]` tak retry hoga. Isliye payment jaise jobs ko hamesha idempotent likho."
+   }
+  },
+  {
+   "heading": "Job ko safe banana: unique aur overlap",
+   "body": "Same job do baar queue mein ya ek saath chalna rokne ke liye:",
+   "code": [
+    {
+     "file": "app/Jobs/GenerateInvoice.php",
+     "lang": "php",
+     "code": "use Illuminate\\Contracts\\Queue\\ShouldBeUnique;\nuse Illuminate\\Queue\\Middleware\\WithoutOverlapping;\n\nclass GenerateInvoice implements ShouldQueue, ShouldBeUnique\n{\n    use Queueable;\n\n    public function uniqueId(): string\n    {\n        return (string) $this->order->id;      // ek order ka ek hi invoice job queue mein\n    }\n\n    public function middleware(): array\n    {\n        return [new WithoutOverlapping($this->order->id)];   // ek saath do nahi\n    }\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`ShouldBeUnique` – jab tak pehla job khatam nahi, wahi job dobara queue mein nahi jaata (unique lock ke liye cache driver chahiye jo locks support kare).",
+    "`WithoutOverlapping` job middleware – ek hi key par do job ek saath nahi chalenge."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Job settings: Laravel 11, 12 aur 13",
+  "intro": "Job retries, `failed()` aur failed-jobs commands teeno versions mein same hain. Laravel 13 mein settings ke liye PHP attributes aaye hain (properties bhi chalti hain).",
+  "items": {
+   "11": "`public $tries`, `$backoff`, `$timeout` properties ya `backoff()` method.",
+   "12": "Same as 11.",
+   "13": "`#[Tries]`, `#[Backoff]`, `#[Timeout]`, `#[FailOnTimeout]` (aur `#[MaxExceptions]`, `#[DeleteWhenMissingModels]`) `Illuminate\\Queue\\Attributes` se. Docs ke hisaab se attribute pehle padha jaata hai, nahi ho to property."
+  }
+ },
+ "errors": [
+  {
+   "error": "Job bar-bar retry ho raha hai bina ruke",
+   "cause": "`backoff` nahi diya, to retry turant hota hai.",
+   "fix": "`$backoff = [10, 60]` ya `#[Backoff([10, 60])]`."
+  },
+  {
+   "error": "Failed job retry karne par bhi fail",
+   "cause": "Asli wajah (bug/service) abhi theek nahi hui.",
+   "fix": "Pehle `queue:failed` mein exception padho, theek karo, phir `queue:retry`."
+  },
+  {
+   "error": "Job timeout hua par retry bhi nahi aur kaam adhura",
+   "cause": "`#[FailOnTimeout]` ya tries khatam; bahar ka kaam kahan tak hua pata nahi.",
+   "fix": "Job ko idempotent banao aur `failed()` mein status check/alert rakho."
+  }
+ ],
+ "debug": {
+  "body": "Failed jobs ka exception `failed_jobs.exception` column mein hota hai.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan queue:failed\nphp artisan db:table failed_jobs\ntail -f storage/logs/laravel.log"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Failure handle karo:",
+  "tasks": [
+   "Job mein jaan-bujh ke `throw new Exception()` likho aur `$tries=3`, `$backoff=[5,10]` set karo",
+   "`failed()` mein log likho aur `queue:failed` se dekho",
+   "`queue:retry` se wapas chalao",
+   "Laravel 13 ho to attributes (`#[Tries]`, `#[Backoff]`) se wahi settings karo"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Saari koshishein khatam hone par kya chalta hai?",
+   "options": [
+    "handle()",
+    "`failed()` method",
+    "boot()",
+    "terminate()"
+   ],
+   "answer": 1,
+   "why": "`failed()` aur job `failed_jobs` mein jaata hai."
+  },
+  {
+   "q": "Retry ke beech ka wait kahan set hota hai?",
+   "options": [
+    "`$backoff` / `#[Backoff]` / `--backoff`",
+    "`.env`",
+    "routes",
+    "migration"
+   ],
+   "answer": 0,
+   "why": "Backoff retry ke beech ka intezaar tay karta hai."
+  },
+  {
+   "q": "Failed jobs ko dobara chalane ki command?",
+   "options": [
+    "queue:rerun",
+    "`queue:retry`",
+    "queue:again",
+    "queue:resume"
+   ],
+   "answer": 1,
+   "why": "`php artisan queue:retry <id|all>`."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Job fail hone par Laravel kya karta hai?",
+   "a": "`$tries` tak retry (backoff ke saath), phir `failed()` chalata hai aur job `failed_jobs` table mein rakhta hai."
+  },
+  {
+   "q": "`$tries`, `$backoff`, `$timeout` kya hain?",
+   "a": "Kitni koshish, retries ke beech wait, aur ek attempt ka max time."
+  },
+  {
+   "q": "Laravel 13 mein job settings kaise hoti hain?",
+   "a": "`#[Tries]`, `#[Backoff]`, `#[Timeout]`, `#[FailOnTimeout]` attributes se (properties bhi chalti hain)."
+  },
+  {
+   "q": "Job ko idempotent kyun banate hain?",
+   "a": "Retry ya double-run se same kaam do baar na ho (jaise double charge)."
+  },
+  {
+   "q": "`ShouldBeUnique` aur `WithoutOverlapping` mein farak?",
+   "a": "Unique: same job queue mein ek hi. WithoutOverlapping: same key par do job ek saath nahi chalte."
+  }
+ ],
+ "summary": [
+  "`$tries`, `$backoff`, `$timeout` (ya Laravel 13 attributes).",
+  "`failed()` aur `failed_jobs` table.",
+  "`queue:failed`, `queue:retry`, `queue:forget`, `queue:flush`, `queue:prune-failed`.",
+  "`#[FailOnTimeout]` auto-retry rokta hai, idempotent job zaroori.",
+  "`ShouldBeUnique` aur `WithoutOverlapping`."
+ ]
+}

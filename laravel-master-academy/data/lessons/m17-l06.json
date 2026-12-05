@@ -1,0 +1,207 @@
+{
+ "id": "m17-l06",
+ "title": "Scheduler aur Mini Project: Order Placed Flow",
+ "minutes": 50,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "`routes/console.php` mein scheduled tasks likhna",
+  "Cron entry aur `schedule:run`/`schedule:work` samajhna",
+  "`withoutOverlapping`, `onOneServer`, `timezone` jaanna",
+  "Event + Listeners + Jobs ka poora flow banana",
+  "`Event::fake`, `Queue::fake`, `Bus::fake` se tests likhna"
+ ],
+ "prerequisites": [
+  "Job Chains, Batches aur Queue Routing (m17-l05)"
+ ],
+ "sections": [
+  {
+   "heading": "Scheduler: cron ki jagah code",
+   "body": "Kuch kaam waqt par chalte hain: roz raat report, har ghante cleanup, purane failed jobs hatana. Server par bahut saari cron lines likhne ki jagah Laravel mein ek hi cron aur baaki schedule code mein.",
+   "code": [
+    {
+     "file": "routes/console.php",
+     "lang": "php",
+     "code": "<?php\n\nuse App\\Jobs\\PruneOldInvoices;\nuse Illuminate\\Support\\Facades\\Schedule;\n\nSchedule::command('queue:prune-failed --hours=48')->daily();\n\nSchedule::job(new PruneOldInvoices)->dailyAt('02:00')->timezone('Asia/Kolkata');\n\nSchedule::call(function () {\n    logger('Har ghante ka kaam chala');\n})->hourly()->withoutOverlapping();\n\nSchedule::command('reports:daily')->weekdays()->at('09:00')->onOneServer();\n",
+     "editable": true
+    },
+    {
+     "file": "server crontab (sirf ek line)",
+     "lang": "text",
+     "code": "* * * * * cd /var/www/your-app && php artisan schedule:run >> /dev/null 2>&1"
+    },
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan schedule:list\nphp artisan schedule:work   # local mein, cron ke bina"
+    }
+   ],
+   "explain": [
+    "`Schedule::command/job/call` – artisan command, job ya closure schedule karo.",
+    "`dailyAt('02:00')`, `hourly()`, `weekdays()`, `everyFiveMinutes()` jaisi frequencies hain.",
+    "`withoutOverlapping()` – pichhla run chal raha ho to naya shuru nahi. `onOneServer()` – kai servers par ek hi chalega. `timezone('Asia/Kolkata')` – IST ke hisaab se.",
+    "Server par sirf ek cron line chahiye jo har minute `schedule:run` chalati hai. `schedule:work` local mein uski jagah leta hai."
+   ]
+  },
+  {
+   "heading": "Mini project: OrderPlaced ka poora flow",
+   "body": "Ab sab jodte hain. Order place hone par:\n\n- `OrderPlaced` event dispatch hota hai.\n- `SendOrderConfirmation` (queued listener) confirmation bhejta hai.\n- `UpdateInventory` listener stock kam karta hai.\n- `StartFulfillment` listener ek chain chalata hai: `CapturePayment` -> `GenerateInvoice` -> `NotifyUser`.\n- Daily scheduler purane invoices aur failed jobs saaf karta hai.",
+   "code": [
+    {
+     "file": "OrderService / controller",
+     "lang": "php",
+     "code": "use Illuminate\\Support\\Facades\\DB;\n\npublic function place(array $data, User $user): Order\n{\n    $order = DB::transaction(function () use ($data, $user) {\n        $order = $user->orders()->create(['status' => 'pending']);\n        // items attach, total set karna ...\n\n        return $order;\n    });\n\n    OrderPlaced::dispatch($order);   // transaction ke baad\n\n    return $order;\n}\n"
+    },
+    {
+     "file": "app/Listeners/StartFulfillment.php",
+     "lang": "php",
+     "code": "use App\\Events\\OrderPlaced;\nuse Illuminate\\Contracts\\Queue\\ShouldQueue;\nuse Illuminate\\Support\\Facades\\Bus;\n\nclass StartFulfillment implements ShouldQueue\n{\n    public function handle(OrderPlaced $event): void\n    {\n        Bus::chain([\n            new CapturePayment($event->order),\n            new GenerateInvoice($event->order),\n            new NotifyUser($event->order),\n        ])->dispatch();\n    }\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "Event dispatch transaction ke **baad** hota hai taaki listeners ko saved data mile.",
+    "Listener bhi queued hai, aur wo ek job chain chalata hai. Har layer alag kaam karti hai.",
+    "Jaise-jaise features badhenge, naya listener jodna hai, controller nahi badalna."
+   ]
+  },
+  {
+   "heading": "Real-world example: Tests",
+   "body": "Event, listener aur jobs ko alag-alag fake karke test karo:",
+   "code": [
+    {
+     "file": "tests/Feature/OrderFlowTest.php",
+     "lang": "php",
+     "code": "use App\\Events\\OrderPlaced;\nuse App\\Jobs\\GenerateInvoice;\nuse App\\Listeners\\SendOrderConfirmation;\nuse Illuminate\\Support\\Facades\\Bus;\nuse Illuminate\\Support\\Facades\\Event;\nuse Illuminate\\Support\\Facades\\Queue;\n\npublic function test_placing_an_order_dispatches_the_event(): void\n{\n    Event::fake([OrderPlaced::class]);\n\n    $this->actingAs($user)->postJson('/orders', $payload)->assertCreated();\n\n    Event::assertDispatched(OrderPlaced::class);\n}\n\npublic function test_listener_is_attached_to_event(): void\n{\n    Event::fake();\n\n    Event::assertListening(OrderPlaced::class, SendOrderConfirmation::class);\n}\n\npublic function test_invoice_job_is_pushed(): void\n{\n    Queue::fake();\n\n    GenerateInvoice::dispatch($order);\n\n    Queue::assertPushed(GenerateInvoice::class, fn ($job) => $job->order->is($order));\n}\n\npublic function test_fulfillment_chain_runs_in_order(): void\n{\n    Bus::fake();\n\n    (new StartFulfillment)->handle(new OrderPlaced($order));\n\n    Bus::assertChained([CapturePayment::class, GenerateInvoice::class, NotifyUser::class]);\n}\n\npublic function test_invoice_job_creates_the_file(): void\n{\n    Storage::fake();\n\n    (new GenerateInvoice($order))->handle();   // job ko seedha chalao\n\n    Storage::assertExists(\"invoices/{$order->id}.txt\");\n}\n",
+     "editable": true
+    },
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan test --filter=OrderFlowTest"
+    }
+   ],
+   "explain": [
+    "`Event::fake()`, `Queue::fake()`, `Bus::fake()` asli listeners/jobs chalaye bina dispatch ko check karte hain.",
+    "Job ka asli kaam test karna ho to uska `handle()` seedha chalao.",
+    "Tests mein queue driver `sync` ya fake rakho, taaki worker ki zarurat na ho."
+   ]
+  },
+  {
+   "heading": "Queues module ka checklist",
+   "body": "- Dheema kaam (email, PDF, resize, API call) queue mein, request mein nahi.\n- Worker production mein Supervisor ke saath; deploy par `queue:restart`.\n- Jobs idempotent, `tries`/`backoff`/`timeout` set, `failed()` mein alert.\n- Failed jobs ki monitoring aur `queue:prune-failed` schedule.\n- Dispatch transaction ke baad (`afterCommit`).\n- Alag queues, priority aur `retry_after` > timeout.\n- Har event/job ke liye test."
+  }
+ ],
+ "versionDiff": {
+  "heading": "Scheduler aur testing: Laravel 11, 12 aur 13",
+  "intro": "Scheduling `routes/console.php` mein (Laravel 11 se) aur fakes teeno versions mein same hain.",
+  "items": {
+   "11": "`Schedule::command/job/call` `routes/console.php` mein. `app/Console/Kernel.php` nahi hota.",
+   "12": "Same as 11.",
+   "13": "Same as 11."
+  }
+ },
+ "errors": [
+  {
+   "error": "Scheduled task chal hi nahi raha",
+   "cause": "Server par cron ki `schedule:run` wali line nahi hai (ya `schedule:work` nahi chal raha).",
+   "fix": "Cron mein har minute `php artisan schedule:run`, aur `schedule:list` se check karo."
+  },
+  {
+   "error": "Scheduled task do servers par do baar chala",
+   "cause": "`onOneServer()` nahi lagaya.",
+   "fix": "`->onOneServer()` aur ek shared cache driver (Redis/database) rakho."
+  },
+  {
+   "error": "Test mein listener ya job asli mein chal gaya",
+   "cause": "`Event::fake()`/`Queue::fake()` nahi lagaya.",
+   "fix": "Test ke shuru mein fake lagao."
+  }
+ ],
+ "debug": {
+  "body": "Scheduler aur queue dono ek saath dekhne ke liye:",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan schedule:list\nphp artisan schedule:run\nphp artisan queue:work --once -vvv"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Poora flow banao:",
+  "tasks": [
+   "`OrderPlaced` ke teen listeners banao (confirmation queued, inventory, fulfillment chain)",
+   "Chain mein teen jobs banao (`CapturePayment`, `GenerateInvoice`, `NotifyUser`)",
+   "`routes/console.php` mein `queue:prune-failed` daily schedule karo",
+   "5 tests likho aur `php artisan test` pass karo"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Server par scheduler ke liye kitni cron lines chahiye?",
+   "options": [
+    "Har task ke liye ek",
+    "Sirf ek: har minute `schedule:run`",
+    "Koi nahi",
+    "Do"
+   ],
+   "answer": 1,
+   "why": "Ek line `schedule:run`, baaki code mein."
+  },
+  {
+   "q": "Do servers par ek hi baar chalane ke liye?",
+   "options": [
+    "`withoutOverlapping()`",
+    "`onOneServer()`",
+    "`daily()`",
+    "`timezone()`"
+   ],
+   "answer": 1,
+   "why": "`onOneServer()`."
+  },
+  {
+   "q": "Chain ka order test karne ke liye?",
+   "options": [
+    "Bus::fake() + `Bus::assertChained([...])`",
+    "Event::fake()",
+    "Queue::fake()",
+    "Storage::fake()"
+   ],
+   "answer": 0,
+   "why": "`Bus::assertChained`."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Laravel scheduler kaise kaam karta hai?",
+   "a": "Server par ek cron (`schedule:run` har minute), aur saare scheduled tasks `routes/console.php` mein `Schedule::...` se."
+  },
+  {
+   "q": "`withoutOverlapping` aur `onOneServer` mein farak?",
+   "a": "Pehla ek hi server par pichhla run chal raha ho to naya nahi. Doosra kai servers mein sirf ek par chalata hai."
+  },
+  {
+   "q": "Event, listener aur job ka poora flow samjhao.",
+   "a": "Controller event dispatch karta hai, listeners (queued) kaam karte hain, aur zarurat par job chains chalate hain."
+  },
+  {
+   "q": "Events/jobs ko test kaise karte hain?",
+   "a": "`Event::fake`, `Queue::fake`, `Bus::fake` aur assertions; ya job ka `handle()` seedha chalao."
+  },
+  {
+   "q": "Queue production checklist mein kya hai?",
+   "a": "Supervisor, `queue:restart`, idempotent jobs, retries/backoff, failed jobs monitoring, `afterCommit`, alag queues."
+  }
+ ],
+ "summary": [
+  "Scheduler: `Schedule::command/job/call` + ek cron line.",
+  "`withoutOverlapping`, `onOneServer`, `timezone`, `schedule:list`, `schedule:work`.",
+  "OrderPlaced flow: event -> queued listeners -> job chain.",
+  "Tests: `Event::fake`, `Queue::fake`, `Bus::fake`.",
+  "Checklist: worker, restart, idempotency, failed jobs, afterCommit."
+ ]
+}

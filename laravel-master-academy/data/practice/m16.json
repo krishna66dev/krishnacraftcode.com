@@ -1,0 +1,136 @@
+{
+ "mcq": [
+  {
+   "q": "Mobile app ke simple API access ke liye kya chunein?",
+   "options": [
+    "Passport hamesha",
+    "Sanctum API tokens",
+    "Session cookie",
+    "Basic HTML"
+   ],
+   "answer": 1,
+   "why": "Sanctum tokens."
+  },
+  {
+   "q": "Bearer token kahan bhejte hain?",
+   "options": [
+    "URL mein",
+    "`Authorization` header mein",
+    "Body mein hamesha",
+    "Cookie mein hamesha"
+   ],
+   "answer": 1,
+   "why": "`Authorization: Bearer <token>`."
+  },
+  {
+   "q": "Plain text token kitni baar milta hai?",
+   "options": [
+    "Hamesha",
+    "Sirf create ke waqt ek baar",
+    "Har request par",
+    "Kabhi nahi"
+   ],
+   "answer": 1,
+   "why": "Database mein hash, plain token ek baar."
+  },
+  {
+   "q": "Is device ka token hatane ke liye?",
+   "options": [
+    "tokens()->delete()",
+    "`currentAccessToken()->delete()`",
+    "logout()",
+    "token()->remove()"
+   ],
+   "answer": 1,
+   "why": "`$request->user()->currentAccessToken()->delete()`."
+  },
+  {
+   "q": "Apne SPA ke liye kya chunna chahiye?",
+   "options": [
+    "API token localStorage mein",
+    "Sanctum cookie (SPA) auth",
+    "Passport",
+    "Basic auth"
+   ],
+   "answer": 1,
+   "why": "Docs ke hisaab se SPA ke liye cookie-based auth."
+  },
+  {
+   "q": "OAuth2 server banne ke liye kya chahiye?",
+   "options": [
+    "Sanctum",
+    "Passport",
+    "Fortify",
+    "Breeze"
+   ],
+   "answer": 1,
+   "why": "Passport."
+  }
+ ],
+ "assignments": [
+  {
+   "title": "Token login aur logout",
+   "level": "Intermediate",
+   "brief": "Sanctum se token login/logout banao.",
+   "tasks": [
+    "`install:api`, `migrate`, `HasApiTokens` lagao",
+    "`POST /api/v1/login` (validate, `Hash::check`, `createToken` device name ke saath, `throttle:5,1`)",
+    "`POST /api/v1/logout` (current token delete)",
+    "curl se token lo aur `/api/v1/user` kholo"
+   ],
+   "explain": "Token `plainTextToken` sirf ek baar milta hai, `ValidationException` galat credentials par.",
+   "solution": [
+    {
+     "file": "AuthTokenController.php",
+     "lang": "php",
+     "code": "public function store(Request $request)\n{\n    $data = $request->validate([\n        'email' => ['required', 'email'],\n        'password' => ['required'],\n        'device_name' => ['required', 'string'],\n    ]);\n\n    $user = User::where('email', $data['email'])->first();\n\n    if (! $user || ! Hash::check($data['password'], $user->password)) {\n        throw ValidationException::withMessages(['email' => ['Email ya password galat hai.']]);\n    }\n\n    return response()->json(['token' => $user->createToken($data['device_name'])->plainTextToken]);\n}\n"
+    }
+   ]
+  },
+  {
+   "title": "Abilities aur tests",
+   "level": "Intermediate",
+   "brief": "Abilities lagao aur 401/403 tests likho.",
+   "tasks": [
+    "`abilities` aur `ability` middleware aliases register karo",
+    "Writes par `auth:sanctum` + `abilities:products:write`",
+    "Admin ko write, normal user ko sirf read ability do",
+    "`Sanctum::actingAs` se 401, 403 aur 422 tests likho"
+   ],
+   "explain": "401: token nahi. 403: ability nahi. 422: ijaazat mil gayi, validation.",
+   "solution": [
+    {
+     "file": "test",
+     "lang": "php",
+     "code": "$this->postJson('/api/v1/products', [])->assertUnauthorized();\n\nSanctum::actingAs($user, ['products:read']);\n$this->postJson('/api/v1/products', [])->assertForbidden();\n"
+    }
+   ]
+  }
+ ],
+ "interview": [
+  {
+   "q": "What is the difference between Sanctum and Passport?",
+   "a": "Sanctum SPA/mobile/simple tokens ke liye hai. Passport full OAuth2 server hai."
+  },
+  {
+   "q": "How does Sanctum issue and store tokens?",
+   "a": "`createToken('name')->plainTextToken`, aur database mein hash `personal_access_tokens` table mein."
+  },
+  {
+   "q": "What are Sanctum token abilities?",
+   "a": "Token ko diye gaye string permissions, `tokenCan()` aur `abilities:` middleware se check hote hain."
+  },
+  {
+   "q": "How does Sanctum authenticate an SPA?",
+   "a": "Laravel ki session cookie se: csrf-cookie, login, phir `auth:sanctum` routes."
+  },
+  {
+   "q": "When would you use Passport?",
+   "a": "Jab third-party apps ko users ke data tak OAuth2 se access dena ho."
+  },
+  {
+   "q": "How do you revoke a Sanctum token?",
+   "a": "`$request->user()->currentAccessToken()->delete()` ya `$user->tokens()->delete()`."
+  }
+ ]
+}

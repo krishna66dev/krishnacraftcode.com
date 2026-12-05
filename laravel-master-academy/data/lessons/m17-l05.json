@@ -1,0 +1,206 @@
+{
+ "id": "m17-l05",
+ "title": "Job Chains, Batches aur Queue Routing",
+ "minutes": 45,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Jobs ko ek ke baad ek chalana (`Bus::chain`)",
+  "Kai jobs ko batch mein chalana aur progress dekhna (`Bus::batch`)",
+  "`Batchable` trait aur `job_batches` table samajhna",
+  "Queue naam/priority aur Laravel 13 ka `Queue::route()` jaanna"
+ ],
+ "prerequisites": [
+  "Retries, Failed Jobs aur Job Attributes (m17-l04)"
+ ],
+ "sections": [
+  {
+   "heading": "Chain: ek ke baad ek",
+   "body": "Order ke baad: pehle payment, phir invoice, phir notification. Agar payment fail ho to baaki nahi chalne chahiye. Chain isi ke liye hai:",
+   "code": [
+    {
+     "file": "controller / listener",
+     "lang": "php",
+     "code": "use Illuminate\\Support\\Facades\\Bus;\nuse Throwable;\n\nBus::chain([\n    new CapturePayment($order),\n    new GenerateInvoice($order),\n    new NotifyUser($order),\n])->catch(function (Throwable $e) {\n    logger(\"Chain fail: {$e->getMessage()}\");\n})->dispatch();\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "Jobs usi order mein chalte hain. Ek fail hua to baaki skip.",
+    "`catch(...)` chain ke kisi bhi job ke fail hone par chalta hai.",
+    "Har job mein `Queueable` trait aur `ShouldQueue` hona chahiye."
+   ]
+  },
+  {
+   "heading": "Real-world example: Batch (bahut saare jobs ek saath)",
+   "body": "1000 products ka CSV import: har product ek job, aur sab khatam hone par ek email. **Batch** sab jobs ko ek group banata hai, progress batata hai aur then/catch/finally callbacks deta hai.",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan make:job ImportProductRow\n# job_batches table default migration mein hai"
+    },
+    {
+     "file": "app/Jobs/ImportProductRow.php",
+     "lang": "php",
+     "code": "use Illuminate\\Bus\\Batchable;\nuse Illuminate\\Contracts\\Queue\\ShouldQueue;\nuse Illuminate\\Foundation\\Queue\\Queueable;\n\nclass ImportProductRow implements ShouldQueue\n{\n    use Batchable, Queueable;\n\n    public function __construct(public array $row) {}\n\n    public function handle(): void\n    {\n        if ($this->batch()?->cancelled()) {\n            return;   // batch cancel ho gaya\n        }\n\n        Product::updateOrCreate(['sku' => $this->row['sku']], $this->row);\n    }\n}\n"
+    },
+    {
+     "file": "batch dispatch",
+     "lang": "php",
+     "code": "use Illuminate\\Bus\\Batch;\nuse Illuminate\\Support\\Facades\\Bus;\nuse Throwable;\n\n$jobs = collect($rows)->map(fn ($row) => new ImportProductRow($row))->all();\n\n$batch = Bus::batch($jobs)\n    ->name('Products import')\n    ->allowFailures()\n    ->then(fn (Batch $batch) => logger('Sab jobs poore'))\n    ->catch(fn (Batch $batch, Throwable $e) => logger(\"Pehli failure: {$e->getMessage()}\"))\n    ->finally(fn (Batch $batch) => logger('Batch khatam'))\n    ->dispatch();\n\nreturn response()->json(['batch_id' => $batch->id]);\n"
+    },
+    {
+     "file": "progress dekhna",
+     "lang": "php",
+     "code": "$batch = Bus::findBatch($batchId);\n\n$batch->progress();       // 0 se 100\n$batch->totalJobs;\n$batch->pendingJobs;\n$batch->failedJobs;\n$batch->finished();       // bool\n$batch->cancel();         // baaki jobs rok do\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "Batch ke jobs mein `Batchable` trait zaroori hai.",
+    "`allowFailures()` – kuch jobs fail hone par bhi batch chalta rahe.",
+    "`then` sab safal hone par, `catch` pehli failure par, `finally` har haal mein.",
+    "Batch ki status `job_batches` table mein rehti hai. `findBatch($id)` se front-end progress bar dikha sakta hai."
+   ]
+  },
+  {
+   "heading": "Queue routing: kaun job kahan jayega",
+   "body": "Alag kaam ke liye alag queues (aur connections) rakhna achha hai: `emails`, `invoices`, `imports`. Pehle har dispatch par `onQueue()` likhte the. Laravel 13 mein ek hi jagah routing likh sakte ho:",
+   "code": [
+    {
+     "file": "app/Providers/AppServiceProvider.php",
+     "lang": "php",
+     "code": "use App\\Jobs\\GenerateInvoice;\nuse Illuminate\\Support\\Facades\\Queue;\n\npublic function boot(): void\n{\n    Queue::route(GenerateInvoice::class, connection: 'redis', queue: 'invoices');\n    Queue::route(ImportProductRow::class, queue: 'imports');\n}\n",
+     "variants": {
+      "11": "// Har dispatch par:\nGenerateInvoice::dispatch($order)->onQueue('invoices');\n\n// Ya job ke constructor mein:\npublic function __construct(public Order $order)\n{\n    $this->onQueue('invoices');\n}\n",
+      "12": "// Har dispatch par:\nGenerateInvoice::dispatch($order)->onQueue('invoices');\n\n// Ya job ke constructor mein:\npublic function __construct(public Order $order)\n{\n    $this->onQueue('invoices');\n}\n",
+      "13": "use App\\Jobs\\GenerateInvoice;\nuse Illuminate\\Support\\Facades\\Queue;\n\npublic function boot(): void\n{\n    Queue::route(GenerateInvoice::class, connection: 'redis', queue: 'invoices');\n    Queue::route(ImportProductRow::class, queue: 'imports');\n}\n"
+     }
+    },
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan queue:work --queue=invoices,imports,default"
+    }
+   ],
+   "explain": [
+    "Laravel 13 ke release notes ke hisaab se `Queue::route()` class ke hisaab se default connection/queue tay karta hai.",
+    "Source ke hisaab se interface, trait ya parent class par bhi route ho sakta hai (jaise ek `Import` interface wale sab jobs `imports` queue par).",
+    "Worker ko batana padta hai ki kaunsi queues sunni hain (`--queue=...`)."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Chains, batches aur routing: Laravel 11, 12 aur 13",
+  "intro": "`Bus::chain`, `Bus::batch` aur `Batchable` teeno versions mein same hain. `Queue::route()` Laravel 13 ka naya feature hai.",
+  "items": {
+   "11": "Queue ka naam `->onQueue()` se (dispatch par ya job mein).",
+   "12": "Same as 11.",
+   "13": "`Queue::route(JobClass::class, connection: ..., queue: ...)` (13 release notes/docs)."
+  }
+ },
+ "errors": [
+  {
+   "error": "Call to undefined method ...::batch() on job",
+   "cause": "Job mein `Batchable` trait nahi hai.",
+   "fix": "`use Batchable, Queueable;`."
+  },
+  {
+   "error": "Batch ke jobs run nahi ho rahe",
+   "cause": "`job_batches` table nahi ya worker kisi aur queue ko sun raha hai.",
+   "fix": "`php artisan migrate` aur `--queue=` mein sahi queue naam."
+  },
+  {
+   "error": "Chain ke beech ka job fail hone par baaki bhi nahi chale",
+   "cause": "Chain ka yahi behaviour hai.",
+   "fix": "`catch()` se failure handle karo, ya batch use karo jahan jobs independent hon."
+  }
+ ],
+ "debug": {
+  "body": "Batch ki halat `job_batches` table mein aur `findBatch()` se.",
+  "code": [
+   {
+    "file": "Tinker",
+    "lang": "php",
+    "code": "$b = Illuminate\\Support\\Facades\\Bus::findBatch('batch-id-yahan');\n$b->progress();\n$b->failedJobs;\n"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Chains aur batches try karo:",
+  "tasks": [
+   "Teen jobs ki chain banao aur ek mein exception daal kar `catch` chalta dekho",
+   "`ImportProductRow` ka batch banao (10 rows) aur `progress()` dekho",
+   "`then`, `catch`, `finally` mein log likho",
+   "Alag queues (`invoices`, `imports`) ke saath worker chalao"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Jobs ko ek ke baad ek chalane ke liye?",
+   "options": [
+    "Bus::batch",
+    "`Bus::chain`",
+    "dispatchSync",
+    "delay"
+   ],
+   "answer": 1,
+   "why": "Chain mein ek fail hone par baaki nahi chalte."
+  },
+  {
+   "q": "Batch ke jobs mein kaunsa trait zaroori hai?",
+   "options": [
+    "Batchable",
+    "Dispatchable",
+    "Notifiable",
+    "HasFactory"
+   ],
+   "answer": 0,
+   "why": "`Batchable` trait."
+  },
+  {
+   "q": "Laravel 13 mein class ke hisaab se queue tay karne ka naya tareeka?",
+   "options": [
+    "`Queue::route(...)`",
+    "`.env`",
+    "Route file",
+    "Middleware"
+   ],
+   "answer": 0,
+   "why": "`Queue::route(JobClass::class, connection:, queue:)`."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Chain aur batch mein farak?",
+   "a": "Chain: jobs ek ke baad ek, ek fail to baaki skip. Batch: jobs ka group (parallel), progress aur then/catch/finally callbacks."
+  },
+  {
+   "q": "Batch ka progress kaise dekhte hain?",
+   "a": "`Bus::findBatch($id)->progress()` aur `job_batches` table."
+  },
+  {
+   "q": "`allowFailures()` kya karta hai?",
+   "a": "Kuch jobs fail hone par bhi batch ko aage chalne deta hai."
+  },
+  {
+   "q": "Queue routing kyun?",
+   "a": "Kis job ko kaunsi queue/connection par jaana hai yeh ek jagah tay karne ke liye (Laravel 13 `Queue::route`)."
+  },
+  {
+   "q": "Priority queues kaise banate hain?",
+   "a": "Alag queue naam aur worker `--queue=high,default` ke order se."
+  }
+ ],
+ "summary": [
+  "`Bus::chain([...])->catch(...)` ordered jobs ke liye.",
+  "`Bus::batch([...])` + `Batchable` parallel jobs, progress aur callbacks ke liye.",
+  "`job_batches` table aur `Bus::findBatch()`.",
+  "Queues alag rakho, worker `--queue=a,b`.",
+  "Laravel 13: `Queue::route()`."
+ ]
+}

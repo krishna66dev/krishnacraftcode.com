@@ -1,0 +1,212 @@
+{
+ "id": "m16-l05",
+ "title": "Laravel Passport: OAuth2 ka Overview",
+ "minutes": 40,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "OAuth2 ke basic terms (client, grant, scope) samajhna",
+  "Passport kab chunna aur kab nahi jaanna",
+  "Passport install aur User model setup dekhna",
+  "Grants (authorization code, client credentials, personal access token) ka overview jaanna",
+  "Token lifetimes aur keys ka idea lena"
+ ],
+ "prerequisites": [
+  "Sanctum SPA Authentication (m16-l04)"
+ ],
+ "sections": [
+  {
+   "heading": "Passport kya hai?",
+   "body": "Laravel Passport tumhari Laravel app mein ek **poora OAuth2 server** laga deta hai (League OAuth2 server par bana). Jab doosri companies ya apps tumhare users ke data tak (users ki ijaazat se) pahunchna chahein, jaise 'Login with Google' wala flow, tab Passport kaam aata hai. Docs ka rule: agar SPA, mobile app ya simple tokens chahiye to Sanctum, aur OAuth2 zaroori ho to hi Passport.",
+   "callout": {
+    "kind": "warn",
+    "text": "Passport zyada complex hai (keys, clients, grants, refresh tokens). Bina OAuth2 ki zarurat ke use mat lo."
+   }
+  },
+  {
+   "heading": "OAuth2 ke basic terms",
+   "body": "- **Resource owner**: user.\n- **Client**: wo app jo user ke data tak pahunchna chahti hai (third-party).\n- **Authorization server**: tumhari app (Passport).\n- **Access token**: data tak pahunchne ki chaabi, kuch der ke liye.\n- **Refresh token**: naya access token lene ke liye.\n- **Scope**: token kya kar sakta hai (jaise `read-orders`).\n- **Grant**: token paane ka tareeka."
+  },
+  {
+   "heading": "Real-world example: Install aur setup",
+   "body": "Passport `install:api --passport` se install hota hai. Phir User model aur auth guard ka setup.",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan install:api --passport\nphp artisan migrate"
+    },
+    {
+     "file": "app/Models/User.php",
+     "lang": "php",
+     "code": "use Laravel\\Passport\\Contracts\\OAuthenticatable;\nuse Laravel\\Passport\\HasApiTokens;\n\nclass User extends Authenticatable implements OAuthenticatable\n{\n    use HasApiTokens, HasFactory, Notifiable;\n}\n",
+     "editable": true
+    },
+    {
+     "file": "config/auth.php",
+     "lang": "php",
+     "code": "'guards' => [\n    'web' => [\n        'driver' => 'session',\n        'provider' => 'users',\n    ],\n\n    'api' => [\n        'driver' => 'passport',\n        'provider' => 'users',\n    ],\n],\n",
+     "editable": true
+    },
+    {
+     "file": "terminal (deploy par pehli baar)",
+     "lang": "bash",
+     "code": "php artisan passport:keys"
+    }
+   ],
+   "explain": [
+    "13 docs ke hisaab se `install:api --passport` ke baad User model mein `Laravel\\Passport\\HasApiTokens` trait aur `OAuthenticatable` interface jodna hota hai.",
+    "`api` guard ka `driver` `passport` hota hai, taaki API requests Passport ke `TokenGuard` se authenticate hon.",
+    "`passport:keys` encryption keys banata hai, jinhe source control mein nahi rakhte (naye servers par pehli baar chalana padta hai)."
+   ]
+  },
+  {
+   "heading": "Grants ka overview",
+   "body": "Passport kai tareeke (grants) deta hai:\n\n- **Authorization code (+ PKCE)** – sabse aam: user tumhari site par approve karta hai aur client ko token milta hai.\n- **Client credentials** – machine-to-machine (koi user nahi), jaise ek service doosri service ko call kare.\n- **Personal access tokens** – user khud apne liye token bana le.\n- **Device code** – TV/CLI jaise devices ke liye (13 ke docs mein models mein dikhta hai).\n\nClient banane ke liye `passport:client` command ya `ClientRepository` use hota hai.",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan passport:client"
+    },
+    {
+     "file": "client credentials se token (idea)",
+     "lang": "bash",
+     "code": "curl -X POST http://localhost:8000/oauth/token \\\n  -d \"grant_type=client_credentials\" \\\n  -d \"client_id=YOUR_CLIENT_ID\" \\\n  -d \"client_secret=YOUR_CLIENT_SECRET\"\n# {\"token_type\":\"Bearer\",\"expires_in\":...,\"access_token\":\"...\"}\n"
+    }
+   ],
+   "explain": [
+    "`passport:client` prompt karke client ID aur secret banata hai.",
+    "`/oauth/token` token dene wala endpoint hai (Passport ke default routes `oauth` prefix ke saath).",
+    "Exact grants ka support aur naye options Passport ke version par depend karte hain. Official Passport docs ka 'Grants' section padho."
+   ]
+  },
+  {
+   "heading": "Token lifetimes aur scopes",
+   "body": "Passport ke default long-lived tokens (docs ke hisaab se ek saal) hote hain. Chhota karna ho to `AppServiceProvider::boot()` mein:",
+   "code": [
+    {
+     "file": "app/Providers/AppServiceProvider.php",
+     "lang": "php",
+     "code": "use Carbon\\CarbonInterval;\nuse Laravel\\Passport\\Passport;\n\npublic function boot(): void\n{\n    Passport::tokensExpireIn(CarbonInterval::days(15));\n    Passport::refreshTokensExpireIn(CarbonInterval::days(30));\n    Passport::personalAccessTokensExpireIn(CarbonInterval::months(6));\n}\n"
+    }
+   ],
+   "explain": [
+    "Tokens ki expiry signed token ke andar store hoti hai. Database ke `expires_at` columns sirf display ke liye hain (docs ke hisaab se).",
+    "Scopes (kya kar sakta hai) ke liye docs ka Scopes section dekho, Sanctum abilities jaisa idea hai."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Passport: Laravel 11, 12 aur 13",
+  "intro": "Passport ka OAuth2 idea same hai. Setup aur naam badal sakte hain, isliye apne version ke Passport docs dekho.",
+  "items": {
+   "11": "`install:api --passport` aur `Passport` ke `HasApiTokens`/guard setup. Apne Passport version ke docs se milao.",
+   "12": "Same as 11. Naye Passport majors ke liye upgrade guide padho.",
+   "13": "13 docs mein `OAuthenticatable` interface, device code model aur `CarbonInterval` wale lifetime methods dikhte hain."
+  }
+ },
+ "errors": [
+  {
+   "error": "Unable to ... oauth keys / key does not exist or is not readable",
+   "cause": "`passport:keys` nahi chalaya ya key path galat.",
+   "fix": "`php artisan passport:keys` chalao (naye server par bhi) ya keys environment se load karo."
+  },
+  {
+   "error": "401 on api routes (Passport token ke saath)",
+   "cause": "`api` guard ka driver `passport` nahi, ya route par `auth:api` nahi.",
+   "fix": "`config/auth.php` mein `api` guard driver `passport` aur routes par `auth:api`."
+  },
+  {
+   "error": "Passport lagaya par sirf mobile app ke liye chahiye tha",
+   "cause": "OAuth2 ki zarurat nahi thi.",
+   "fix": "Sanctum tokens use karo."
+  }
+ ],
+ "debug": {
+  "body": "Passport ke routes aur clients dekhne ke liye:",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan route:list --path=oauth\nphp artisan passport:client --help"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Passport ko samjho:",
+  "tasks": [
+   "Passport vs Sanctum ki ek tulna table apne shabdon mein likho",
+   "Test project mein `install:api --passport` chalao aur `route:list --path=oauth` dekho",
+   "`passport:client` se client credentials client banao aur `/oauth/token` se token lo",
+   "Token lifetimes ko 15 din kar do"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Passport kya deta hai?",
+   "options": [
+    "Sirf session auth",
+    "Poora OAuth2 server",
+    "Sirf CSRF",
+    "Sirf Blade"
+   ],
+   "answer": 1,
+   "why": "Passport OAuth2 server hai."
+  },
+  {
+   "q": "Sirf apna mobile app ke liye kya chunein?",
+   "options": [
+    "Passport",
+    "Sanctum",
+    "Fortify",
+    "Kuch nahi"
+   ],
+   "answer": 1,
+   "why": "Simple tokens ke liye Sanctum."
+  },
+  {
+   "q": "`passport:keys` kab chalate hain?",
+   "options": [
+    "Har request",
+    "Pehli baar deploy/naye server par encryption keys banane ke liye",
+    "Kabhi nahi",
+    "Sirf tests mein"
+   ],
+   "answer": 1,
+   "why": "Keys source control mein nahi hoti, server par banani padti hain."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Passport kya hai?",
+   "a": "Laravel ke liye full OAuth2 server implementation (League OAuth2 server par)."
+  },
+  {
+   "q": "Passport aur Sanctum mein kab kya?",
+   "a": "OAuth2 (third-party apps) chahiye to Passport. SPA, mobile aur simple tokens ke liye Sanctum."
+  },
+  {
+   "q": "Client credentials grant kab?",
+   "a": "Machine-to-machine access jahan koi user involved nahi hota."
+  },
+  {
+   "q": "Authorization code grant kya hai?",
+   "a": "User tumhari site par approve karta hai, client ko code milta hai jise token mein badla jaata hai (PKCE ke saath surakshit)."
+  },
+  {
+   "q": "Passport mein token lifetimes kaise badalte hain?",
+   "a": "`Passport::tokensExpireIn()`, `refreshTokensExpireIn()`, `personalAccessTokensExpireIn()` `AppServiceProvider::boot()` mein."
+  }
+ ],
+ "summary": [
+  "Passport = OAuth2 server, sirf jab zarurat ho.",
+  "Setup: `install:api --passport`, User mein `HasApiTokens` + `OAuthenticatable`, `api` guard driver `passport`.",
+  "Grants: authorization code (PKCE), client credentials, personal access, device code.",
+  "`passport:keys` aur `passport:client`.",
+  "Lifetimes `Passport::tokensExpireIn(...)` se."
+ ]
+}

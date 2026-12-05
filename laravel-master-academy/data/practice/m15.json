@@ -1,0 +1,136 @@
+{
+ "mcq": [
+  {
+   "q": "Naya resource banane ke liye kaunsa HTTP method aur status code?",
+   "options": [
+    "GET aur 200",
+    "POST aur 201",
+    "PUT aur 204",
+    "DELETE aur 404"
+   ],
+   "answer": 1,
+   "why": "POST se create, 201 Created."
+  },
+  {
+   "q": "`install:api` kya karta hai?",
+   "options": [
+    "Sirf route file",
+    "`routes/api.php`, Sanctum aur migration setup",
+    "Database seed",
+    "Tests"
+   ],
+   "answer": 1,
+   "why": "API routes aur authentication ka setup."
+  },
+  {
+   "q": "API Resource ka fayda?",
+   "options": [
+    "Database banata hai",
+    "Model se JSON ki fields aur shape tay karna",
+    "Routes banata hai",
+    "Cache"
+   ],
+   "answer": 1,
+   "why": "Transformation layer."
+  },
+  {
+   "q": "Delete endpoint kya return kare?",
+   "options": [
+    "200 + data",
+    "204 No Content",
+    "404",
+    "201"
+   ],
+   "answer": 1,
+   "why": "204."
+  },
+  {
+   "q": "Sort column ko whitelist kyun karte hain?",
+   "options": [
+    "Style",
+    "Client kisi bhi column par sort na kar sake",
+    "Speed",
+    "Zaroori nahi"
+   ],
+   "answer": 1,
+   "why": "Security."
+  },
+  {
+   "q": "Rate limit paar hone par status code?",
+   "options": [
+    "401",
+    "429",
+    "500",
+    "403"
+   ],
+   "answer": 1,
+   "why": "429 + Retry-After."
+  }
+ ],
+ "assignments": [
+  {
+   "title": "Categories ka API",
+   "level": "Intermediate",
+   "brief": "Categories ke liye poora API banao.",
+   "tasks": [
+    "`CategoryResource` aur `CategoryApiController` (`apiResource`) banao",
+    "`/api/v1/categories` routes `throttle:api` ke saath",
+    "Index par `search` filter aur `paginate`",
+    "`getJson`/`postJson` tests (list, create, validation, 404)"
+   ],
+   "explain": "Pattern Products API jaisa hi hai: resource, Form Request, sahi status codes.",
+   "solution": [
+    {
+     "file": "routes/api.php",
+     "lang": "php",
+     "code": "Route::prefix('v1')->name('api.v1.')->middleware('throttle:api')->group(function () {\n    Route::apiResource('categories', CategoryApiController::class);\n});\n"
+    }
+   ]
+  },
+  {
+   "title": "API errors aur rate limit",
+   "level": "Intermediate",
+   "brief": "JSON errors aur rate limiting lagao.",
+   "tasks": [
+    "`shouldRenderJsonWhen` se `/api/*` ko JSON banao",
+    "404 ke liye 'Record nahi mila.' message",
+    "`RateLimiter::for('api', ...)` (60/min, user ya IP ke hisaab se)",
+    "curl loop se 429 aur `Retry-After` header dekho"
+   ],
+   "explain": "`withExceptions()` bootstrap/app.php mein, limiter `AppServiceProvider::boot()` mein.",
+   "solution": [
+    {
+     "file": "bootstrap/app.php",
+     "lang": "php",
+     "code": "$exceptions->shouldRenderJsonWhen(fn (Request $request, Throwable $e) => $request->is('api/*') || $request->expectsJson());\n"
+    }
+   ]
+  }
+ ],
+ "interview": [
+  {
+   "q": "What is REST?",
+   "a": "Resource-based style: har resource ka URL, kaam HTTP method se, stateless requests."
+  },
+  {
+   "q": "How do you enable API routes in Laravel 11+?",
+   "a": "`php artisan install:api`, jo `routes/api.php`, Sanctum aur migration setup karta hai."
+  },
+  {
+   "q": "What are API Resources?",
+   "a": "Eloquent models ko JSON mein badalne wali classes jo tay karti hain kaunsi fields aur kis shape mein."
+  },
+  {
+   "q": "How do you handle API errors?",
+   "a": "`/api/*` par JSON errors (`shouldRenderJsonWhen`), custom renders `withExceptions()` mein, aur consistent shape."
+  },
+  {
+   "q": "How do you version and rate limit an API?",
+   "a": "URL prefix `/api/v1`, aur `RateLimiter::for('api', ...)` ke saath `throttle:api`."
+  },
+  {
+   "q": "How do you test an API?",
+   "a": "`getJson/postJson/putJson/deleteJson` aur `assertJsonPath`, `assertJsonStructure`, `assertCreated`, `assertNoContent`."
+  }
+ ]
+}

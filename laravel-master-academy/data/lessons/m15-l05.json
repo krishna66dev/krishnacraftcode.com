@@ -1,0 +1,204 @@
+{
+ "id": "m15-l05",
+ "title": "Filtering, Sorting, Versioning aur Rate Limiting",
+ "minutes": 45,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Query parameters se search/filter/sort lagana (whitelist ke saath)",
+  "`paginate` aur `cursorPaginate` ka farak jaanna",
+  "API versioning (`/api/v1`) samajhna",
+  "`RateLimiter::for('api', ...)` aur `throttle:api` lagana",
+  "429 aur `Retry-After` headers samajhna"
+ ],
+ "prerequisites": [
+  "API Errors aur Exception Handling (m15-l04)",
+  "Middleware (Module 13)"
+ ],
+ "sections": [
+  {
+   "heading": "Search, filter aur sort",
+   "body": "Client URL ke query parameters se data maangta hai: `?search=mouse&min_price=500&sort=-price&per_page=20`. **Sort fields ko hamesha whitelist karo**, warna client kisi bhi column par sort/SQL se khel sakta hai.",
+   "code": [
+    {
+     "file": "ProductApiController::index()",
+     "lang": "php",
+     "code": "public function index(Request $request)\n{\n    $allowedSorts = ['name', 'price', 'created_at'];\n\n    $sort = ltrim((string) $request->query('sort', '-created_at'), '-');\n    $direction = str_starts_with((string) $request->query('sort', '-created_at'), '-') ? 'desc' : 'asc';\n\n    abort_unless(in_array($sort, $allowedSorts, true), 422, 'Is field par sort nahi ho sakta.');\n\n    $products = Product::with('category')\n        ->when($request->filled('search'), fn ($q) =>\n            $q->where('name', 'like', '%'.$request->search.'%'))\n        ->when($request->filled('min_price'), fn ($q) =>\n            $q->where('price', '>=', $request->float('min_price')))\n        ->when($request->filled('category_id'), fn ($q) =>\n            $q->where('category_id', $request->integer('category_id')))\n        ->orderBy($sort, $direction)\n        ->paginate(min($request->integer('per_page', 15), 100))\n        ->withQueryString();\n\n    return ProductResource::collection($products);\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`-price` ka matlab descending, `price` ascending (aam convention).",
+    "`in_array($sort, $allowedSorts, true)` – sirf allowed columns par sort.",
+    "`withQueryString()` – `links` mein filters bane rahein.",
+    "Bade filtering/sorting/include ke liye docs Spatie ke Laravel Query Builder package ko companion batate hain."
+   ]
+  },
+  {
+   "heading": "Pagination: paginate vs cursorPaginate",
+   "body": "`paginate()` total count aur page numbers deta hai. Bahut badi ya lagatar badalti tables par `cursorPaginate()` tez hota hai (sirf next/previous, `COUNT` query nahi).",
+   "code": [
+    {
+     "file": "controller",
+     "lang": "php",
+     "code": "return ProductResource::collection(\n    Product::orderBy('id')->cursorPaginate(20)\n);\n"
+    }
+   ]
+  },
+  {
+   "heading": "Real-world example: Versioning",
+   "body": "Mobile app purane API ko use karti rehti hai. Response ka shape badalna ho to naya version banao, purana chalne do:",
+   "code": [
+    {
+     "file": "routes/api.php",
+     "lang": "php",
+     "code": "Route::prefix('v1')->name('api.v1.')->group(function () {\n    Route::apiResource('products', \\App\\Http\\Controllers\\Api\\V1\\ProductApiController::class);\n});\n\nRoute::prefix('v2')->name('api.v2.')->group(function () {\n    Route::apiResource('products', \\App\\Http\\Controllers\\Api\\V2\\ProductApiController::class);\n});\n"
+    }
+   ],
+   "explain": [
+    "Version URL mein (`/api/v1/...`) sabse aam aur saaf tareeka hai.",
+    "Naye version ke controllers/resources alag namespace mein (`Api\\V2`), purane ko mat chhedo.",
+    "Purane version ko hatane se pehle clients ko samay do (deprecation notice)."
+   ]
+  },
+  {
+   "heading": "Rate limiting",
+   "body": "API par ek client ko limit lagao, warna ek bot server ko doob dega. `AppServiceProvider::boot()` mein named limiter banao aur route par `throttle:api` lagao.",
+   "code": [
+    {
+     "file": "app/Providers/AppServiceProvider.php",
+     "lang": "php",
+     "code": "use Illuminate\\Cache\\RateLimiting\\Limit;\nuse Illuminate\\Http\\Request;\nuse Illuminate\\Support\\Facades\\RateLimiter;\n\npublic function boot(): void\n{\n    RateLimiter::for('api', function (Request $request) {\n        return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());\n    });\n}\n",
+     "editable": true
+    },
+    {
+     "file": "routes/api.php",
+     "lang": "php",
+     "code": "Route::middleware('throttle:api')->group(function () {\n    Route::apiResource('products', ProductApiController::class);\n});\n"
+    },
+    {
+     "file": "response (limit paar hone par)",
+     "lang": "text",
+     "code": "HTTP/1.1 429 Too Many Requests\nRetry-After: 37\nX-RateLimit-Limit: 60\nX-RateLimit-Remaining: 0\n"
+    }
+   ],
+   "explain": [
+    "`Limit::perMinute(60)->by(...)` – ek minute mein 60 requests, user (login ho to) ya IP ke hisaab se.",
+    "Limit paar hone par **429** aur `Retry-After` header aata hai. Client ko wahi header dekhke ruk jaana chahiye.",
+    "Alag endpoints ke liye alag limiters ban sakte hain (jaise login par kam limit). Poora detail Module 22 mein."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Filtering aur rate limiting: Laravel 11, 12 aur 13",
+  "intro": "`paginate`, `cursorPaginate`, `RateLimiter::for` aur `throttle:api` teeno versions mein same hain.",
+  "items": {
+   "11": "`RateLimiter::for('api', ...)` `AppServiceProvider::boot()` mein; routes par `throttle:api`.",
+   "12": "Same as 11.",
+   "13": "Same as 11. Parsing ke liye Spatie Query Builder docs mein suggest kiya gaya hai."
+  }
+ },
+ "errors": [
+  {
+   "error": "429 Too Many Requests (testing mein bhi)",
+   "cause": "Limit bahut kam hai ya same IP se bahut requests.",
+   "fix": "Local mein limit badhao ya `Limit::perMinute(600)`; tests mein limiter ko ignore/clear karo."
+  },
+  {
+   "error": "Sort se SQL error ya data leak",
+   "cause": "Client ka diya sort column seedha `orderBy` mein daala.",
+   "fix": "Hamesha allowed list (whitelist) se check karo."
+  },
+  {
+   "error": "`links` mein filters gayab",
+   "cause": "`withQueryString()` nahi lagaya.",
+   "fix": "`->paginate(...)->withQueryString()`."
+  }
+ ],
+ "debug": {
+  "body": "Rate limit headers curl se dekho.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "for i in $(seq 1 65); do curl -s -o /dev/null -w \"%{http_code}\\n\" -H \"Accept: application/json\" http://localhost:8000/api/v1/products; done | sort | uniq -c\ncurl -i -H \"Accept: application/json\" http://localhost:8000/api/v1/products | head -15\n"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "API ko production-jaisa banao:",
+  "tasks": [
+   "`search`, `min_price`, `category_id` filters aur whitelisted `sort` lagao",
+   "`per_page` cap karo aur `withQueryString()` lagao",
+   "`/api/v1` aur `/api/v2` do versions ke routes banao",
+   "`RateLimiter::for('api', ...)` banao aur curl se 429 dekho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Sort column ko whitelist kyun karte hain?",
+   "options": [
+    "Style",
+    "Client kisi bhi column/SQL par sort na kar sake",
+    "Speed",
+    "Zaroori nahi"
+   ],
+   "answer": 1,
+   "why": "Unvalidated sort column security risk hai."
+  },
+  {
+   "q": "Rate limit paar hone par status code?",
+   "options": [
+    "401",
+    "429",
+    "500",
+    "403"
+   ],
+   "answer": 1,
+   "why": "429 Too Many Requests, saath mein `Retry-After`."
+  },
+  {
+   "q": "API versioning ka sabse aam tareeka?",
+   "options": [
+    "Header se hi",
+    "URL prefix (`/api/v1`)",
+    "Cookie",
+    "Query string `?v=1`"
+   ],
+   "answer": 1,
+   "why": "URL prefix saaf aur aam hai."
+  }
+ ],
+ "interview": [
+  {
+   "q": "API mein filtering aur sorting safe kaise karte hain?",
+   "a": "Allowed columns ki whitelist, parameters validate, aur query builder ke bindings."
+  },
+  {
+   "q": "`paginate` aur `cursorPaginate` mein farak?",
+   "a": "`paginate` total count aur page numbers deta hai. `cursorPaginate` sirf next/previous, badi tables par tez."
+  },
+  {
+   "q": "API versioning kyun?",
+   "a": "Purane clients (mobile apps) ko toote bina response shape badalne ke liye."
+  },
+  {
+   "q": "Rate limiting kaise lagate hain?",
+   "a": "`RateLimiter::for('api', ...)` aur route par `throttle:api`, key user id ya IP."
+  },
+  {
+   "q": "429 par client ko kya karna chahiye?",
+   "a": "`Retry-After` header ke hisaab se ruk kar dobara try."
+  }
+ ],
+ "summary": [
+  "Query params se search/filter/sort, sort whitelist ke saath.",
+  "`paginate()` vs `cursorPaginate()`.",
+  "Versioning: `/api/v1`, `/api/v2` alag namespaces.",
+  "`RateLimiter::for('api')` aur `throttle:api`, 429 + `Retry-After`.",
+  "Bade filtering ke liye Spatie Query Builder consider karo."
+ ]
+}

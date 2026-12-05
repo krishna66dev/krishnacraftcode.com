@@ -1,0 +1,203 @@
+{
+ "id": "m17-l03",
+ "title": "Queue Workers chalana: queue:work, Supervisor aur Restart",
+ "minutes": 40,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "`queue:work` aur `queue:listen` ka farak samajhna",
+  "Worker ke options (`--tries`, `--backoff`, `--timeout`, `--queue`, `--max-time`) jaanna",
+  "Deploy ke baad `queue:restart` karna",
+  "Supervisor se worker ko zinda rakhna",
+  "`retry_after` aur timeout ka rishta samajhna"
+ ],
+ "prerequisites": [
+  "Queues: Jobs banana aur Dispatch karna (m17-l02)"
+ ],
+ "sections": [
+  {
+   "heading": "Worker kya hai?",
+   "body": "Worker ek lamba chalne wala process hai jo queue se jobs uthata hai aur chalata hai. Command `php artisan queue:work` hai. Yeh application ko ek baar boot karke memory mein rakhta hai, isliye tez hota hai.",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan queue:work                       # default connection\nphp artisan queue:work database              # connection naam se\nphp artisan queue:work --once                # sirf ek job\nphp artisan queue:work --queue=high,default  # pehle high, phir default queue\nphp artisan queue:work --tries=3 --backoff=3 --timeout=60 --sleep=3 --max-time=3600\n"
+    }
+   ],
+   "explain": [
+    "`--queue=high,default` – is order mein queues dekhega (priority).",
+    "`--tries=3` – job kam se kam kitni baar try ho. `--backoff=3` – fail hone par kitne second ruk kar dobara.",
+    "`--timeout=60` – ek job zyada se zyada kitni der chal sakta hai.",
+    "`--sleep=3` – queue khali ho to kitne second ruke. `--max-time=3600` – ek ghante baad worker khud band ho (supervisor dobara chalayega, memory leak se bachav)."
+   ]
+  },
+  {
+   "heading": "queue:work vs queue:listen",
+   "body": "`queue:work` code ko ek baar load karta hai (tez), isliye **code badalne par worker ko restart karna padta hai**. `queue:listen` har job par application dobara load karta hai (dheema par code badalna turant dikhta hai). Local seekhne ke liye `listen` theek, production mein `work`.",
+   "callout": {
+    "kind": "warn",
+    "text": "Deploy ke baad `php artisan queue:restart` zaroor chalao. Worker purana code memory mein rakhta hai aur restart ke bina nayi job class ya logic nahi dikhta."
+   }
+  },
+  {
+   "heading": "Local mein: composer run dev",
+   "body": "Laravel ke naye projects mein `composer run dev` development server, queue worker aur Vite ek saath chalata hai (13 installation docs ke hisaab se). Alag terminal mein `queue:work` chalane ki zarurat tab padti hai jab tum `php artisan serve` se alag chala rahe ho.",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "composer run dev\n# ya alag terminals mein:\nphp artisan serve\nphp artisan queue:work"
+    }
+   ]
+  },
+  {
+   "heading": "Real-world example: Production mein Supervisor",
+   "body": "Production server par worker apne aap band ho sakta hai (crash, `--max-time`, reboot). **Supervisor** (Linux ka process monitor) use dobara chalata rehta hai.",
+   "code": [
+    {
+     "file": "/etc/supervisor/conf.d/laravel-worker.conf",
+     "lang": "ini",
+     "code": "[program:laravel-worker]\nprocess_name=%(program_name)s_%(process_num)02d\ncommand=php /var/www/your-app/artisan queue:work database --sleep=3 --tries=3 --timeout=60 --max-time=3600\nautostart=true\nautorestart=true\nnumprocs=2\nuser=www-data\nredirect_stderr=true\nstdout_logfile=/var/www/your-app/storage/logs/worker.log\nstopwaitsecs=3600\n"
+    },
+    {
+     "file": "terminal (deploy script mein)",
+     "lang": "bash",
+     "code": "php artisan queue:restart\nsudo supervisorctl reread && sudo supervisorctl update && sudo supervisorctl restart laravel-worker:*"
+    }
+   ],
+   "explain": [
+    "`numprocs=2` – 2 workers ek saath.",
+    "`stopwaitsecs` – supervisor worker ko band karte waqt itna intezaar karta hai taaki chalta hua job adhura na kate (apne sabse lambe job se zyada rakho).",
+    "Deploy ke baad `queue:restart` workers ko graceful tareeke se band karta hai aur supervisor naya code ke saath dobara chalata hai."
+   ]
+  },
+  {
+   "heading": "retry_after aur timeout",
+   "body": "`config/queue.php` mein har connection ka `retry_after` hota hai: kitne second baad queue maan legi ki worker mar gaya aur job dusre worker ko de degi. Worker ka `--timeout` hamesha `retry_after` se **kam** rakho, warna ek hi job do baar chal sakta hai.",
+   "code": [
+    {
+     "file": "config/queue.php (database connection)",
+     "lang": "php",
+     "code": "'database' => [\n    'driver' => 'database',\n    'connection' => env('DB_QUEUE_CONNECTION'),\n    'table' => env('DB_QUEUE_TABLE', 'jobs'),\n    'queue' => env('DB_QUEUE', 'default'),\n    'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 90),\n    'after_commit' => false,\n],\n"
+    }
+   ],
+   "explain": [
+    "Yahan `retry_after` 90 hai, to worker `--timeout=60` jaisa kam rakho.",
+    "Apna config check karo, defaults version ke saath thode alag ho sakte hain."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Workers: Laravel 11, 12 aur 13",
+  "intro": "`queue:work`, `queue:restart` aur Supervisor ka tareeka teeno versions mein same hai.",
+  "items": {
+   "11": "`queue:work` options (`--tries`, `--backoff`, `--timeout`, `--max-time`). `composer run dev` 11 ke naye patches aur 12 mein bhi milta hai (apne skeleton mein dekho).",
+   "12": "Same as 11.",
+   "13": "Docs mein `queue:work` ke same options; job-level overrides ab attributes se bhi (lesson 04)."
+  }
+ },
+ "errors": [
+  {
+   "error": "Naya code deploy kiya par worker purana kaam kar raha hai",
+   "cause": "Worker ne code memory mein rakha hai, restart nahi hua.",
+   "fix": "Deploy ke baad `php artisan queue:restart`."
+  },
+  {
+   "error": "Ek job do baar chal gaya",
+   "cause": "`--timeout` `retry_after` se bada ya barabar tha.",
+   "fix": "`retry_after` ko worker timeout se kai second zyada rakho."
+  },
+  {
+   "error": "Worker band ho gaya aur wapas nahi aaya",
+   "cause": "Koi process manager (Supervisor) nahi hai.",
+   "fix": "Production mein Supervisor ya systemd se worker chalao."
+  }
+ ],
+ "debug": {
+  "body": "Worker ka output aur queue ka count dekho.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan queue:work --once -vvv\nphp artisan queue:monitor database:default --max=100\nphp artisan db:table jobs"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Worker chalao:",
+  "tasks": [
+   "`php artisan queue:work` chalao aur lesson 02 ka job chalta dekho",
+   "`--queue=invoices,default` se priority queues try karo",
+   "`--max-time=60` se worker ko khud band hota dekho",
+   "Supervisor config ka draft apne server ke liye likho (agar server hai)"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Deploy ke baad kya chalana chahiye?",
+   "options": [
+    "queue:work",
+    "`php artisan queue:restart`",
+    "migrate:fresh",
+    "cache:clear hi"
+   ],
+   "answer": 1,
+   "why": "Worker ko naya code load karne ke liye restart."
+  },
+  {
+   "q": "`queue:work` aur `queue:listen` mein sahi kaun sa hai?",
+   "options": [
+    "Dono same",
+    "`work` tez par restart chahiye, `listen` har job par naya code load karta hai",
+    "`listen` tez hai",
+    "`work` kabhi restart nahi maangta"
+   ],
+   "answer": 1,
+   "why": "`work` memory mein rakhta hai, isliye restart zaroori."
+  },
+  {
+   "q": "Worker `--timeout` kaisa rakhna chahiye?",
+   "options": [
+    "`retry_after` se bada",
+    "`retry_after` se kam",
+    "Kuch bhi",
+    "0"
+   ],
+   "answer": 1,
+   "why": "Warna job do baar chal sakta hai."
+  }
+ ],
+ "interview": [
+  {
+   "q": "`queue:work` aur `queue:listen` mein farak?",
+   "a": "`work` app ko ek baar boot karke memory mein rakhta hai (tez, code badalne par restart). `listen` har job par dobara boot (dheema)."
+  },
+  {
+   "q": "Production mein worker ko zinda kaise rakhte ho?",
+   "a": "Supervisor (ya systemd) se, `autorestart=true` aur `--max-time`."
+  },
+  {
+   "q": "`queue:restart` kya karta hai?",
+   "a": "Chalte workers ko graceful tareeke se band karne ka signal deta hai, taaki process manager unhe naye code ke saath dobara chalaye."
+  },
+  {
+   "q": "`retry_after` aur `--timeout` ka rishta?",
+   "a": "Timeout `retry_after` se kam hona chahiye, warna job do baar chal sakta hai."
+  },
+  {
+   "q": "Priority queues kaise lagate hain?",
+   "a": "`queue:work --queue=high,default` aur jobs ko `onQueue('high')` se bhejna."
+  }
+ ],
+ "summary": [
+  "Worker = `php artisan queue:work`, bina iske jobs nahi chalte.",
+  "Options: `--queue`, `--tries`, `--backoff`, `--timeout`, `--sleep`, `--max-time`.",
+  "Deploy ke baad `queue:restart`.",
+  "Production mein Supervisor.",
+  "Timeout `retry_after` se kam."
+ ]
+}

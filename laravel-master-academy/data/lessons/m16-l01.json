@@ -1,0 +1,174 @@
+{
+ "id": "m16-l01",
+ "title": "API Authentication Concepts: Sessions, Tokens aur OAuth2",
+ "minutes": 30,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Session, token aur OAuth2 authentication ka farak samajhna",
+  "Bearer token kaise kaam karta hai jaanna",
+  "Sanctum aur Passport mein se sahi chunna",
+  "Token security ke basic rules jaanna"
+ ],
+ "prerequisites": [
+  "Authentication (Module 11)",
+  "REST API Development (Module 15)"
+ ],
+ "sections": [
+  {
+   "heading": "API par authentication alag kyun hai?",
+   "body": "Web app mein login ke baad browser **session cookie** bhejta hai. API ko aksar mobile app ya doosri service use karti hai, jinke paas cookie jar nahi hota aur har request **stateless** hoti hai. Isliye API mein har request ke saath ek **token** bheja jaata hai jo bata de ki kaun hai.",
+   "callout": {
+    "kind": "tip",
+    "text": "Cookie browser apne aap bhejta hai. Token client ko khud har request ke header mein bhejna padta hai."
+   }
+  },
+  {
+   "heading": "Teen tareeke",
+   "body": "1. **Session cookie** – browser wali apni frontend (same domain). Sanctum ka SPA mode isi par chalta hai.\n2. **Personal/API token** – mobile app ya script ke liye ek token jo `Authorization: Bearer <token>` header mein jaata hai. Sanctum ka token mode.\n3. **OAuth2** – jab **doosri companies** ki apps tumhare users ke data tak pahunchna chahein (jaise 'Login with ...'). Isko Passport sambhalta hai.",
+   "code": [
+    {
+     "file": "Bearer token ki request",
+     "lang": "bash",
+     "code": "curl -H \"Accept: application/json\" \\\n     -H \"Authorization: Bearer 1|AbC123...plainTextToken\" \\\n     http://localhost:8000/api/v1/user\n"
+    }
+   ],
+   "explain": [
+    "`Authorization: Bearer <token>` – token header mein, URL mein kabhi nahi.",
+    "Token ka format `id|random` hota hai, `id` token row ki hai.",
+    "Token ek tarah ka password hai: jiske paas hai wo user ban sakta hai."
+   ]
+  },
+  {
+   "heading": "Sanctum ya Passport?",
+   "body": "Official docs ka seedha rule: agar tumhe SPA, mobile app ya simple API tokens chahiye, to **Sanctum**. Sanctum OAuth2 support nahi karta, par bahut aasan hai. Agar tumhari app ko **OAuth2 server** banna hai (third-party apps ko authorize karna), tab **Passport**.",
+   "code": [
+    {
+     "file": "faisle ki table",
+     "lang": "text",
+     "code": "Zarurat                                         -> Chuno\nApna React/Vue SPA (same domain)                -> Sanctum (SPA cookie auth)\nApna mobile app / scripts / simple API tokens   -> Sanctum (API tokens)\nDoosri companies ke apps ko access dena (OAuth2)-> Passport\n"
+    }
+   ],
+   "callout": {
+    "kind": "warn",
+    "text": "Docs ke hisaab se apne first-party SPA ko authenticate karne ke liye API tokens mat use karo. SPA ke liye Sanctum ki cookie-based session authentication use karo."
+   }
+  },
+  {
+   "heading": "Token security ke rules",
+   "body": "- Token sirf HTTPS par bhejo.\n- Token ko database mein plain text mein mat rakho (Sanctum hash karke rakhta hai, plain text sirf ek baar milta hai).\n- Mobile app mein token secure storage (Keychain/Keystore) mein rakho.\n- Har device ka alag token (naam ke saath), taaki ek device ko revoke kar sako.\n- Token ko expiry aur sirf zaroori abilities do (lesson 02 aur 03).\n- Token leak ho to turant revoke karo."
+  }
+ ],
+ "versionDiff": {
+  "heading": "Auth options: Laravel 11, 12 aur 13",
+  "intro": "Sanctum aur Passport ke concepts teeno versions mein same hain. Dono ko `install:api` se install karte hain.",
+  "items": {
+   "11": "`php artisan install:api` Sanctum install karta hai. Passport ke liye `install:api --passport`.",
+   "12": "Same as 11.",
+   "13": "Same as 11. 13 ke docs mein bhi yahi (`install:api`, `install:api --passport`)."
+  }
+ },
+ "errors": [
+  {
+   "error": "SPA ke liye bhi API token bana diya (localStorage mein)",
+   "cause": "SPA ke liye token zyada risky hai (XSS se chori).",
+   "fix": "Sanctum ka SPA cookie authentication use karo (lesson 04)."
+  },
+  {
+   "error": "Token URL mein bhej raha hai (`?token=...`)",
+   "cause": "URL logs, history aur referrer mein leak hota hai.",
+   "fix": "Hamesha `Authorization: Bearer` header."
+  },
+  {
+   "error": "Passport install kiya par sirf simple API chahiye tha",
+   "cause": "OAuth2 ki zarurat nahi thi.",
+   "fix": "Sanctum zyada simple hai; Passport tab jab OAuth2 zaroori ho."
+  }
+ ],
+ "debug": {
+  "body": "Header ke saath request curl se check karo.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "curl -i -H \"Accept: application/json\" http://localhost:8000/api/user\n# bina token: 401"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Samjho aur chuno:",
+  "tasks": [
+   "Apne 3 projects ke liye Sanctum SPA, Sanctum token ya Passport mein se chuno aur wajah likho",
+   "`Authorization: Bearer` header curl se try karo (agle lesson mein token milega)",
+   "Token security ke 6 rules apne shabdon mein likho",
+   "Official docs ka 'Passport or Sanctum?' hissa padho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Mobile app ke simple API access ke liye kya chunein?",
+   "options": [
+    "Passport hamesha",
+    "Sanctum API tokens",
+    "Session cookie",
+    "Basic HTML"
+   ],
+   "answer": 1,
+   "why": "Mobile/simple tokens ke liye Sanctum."
+  },
+  {
+   "q": "Bearer token kahan bhejte hain?",
+   "options": [
+    "URL mein",
+    "`Authorization` header mein",
+    "Body mein hamesha",
+    "Cookie mein hamesha"
+   ],
+   "answer": 1,
+   "why": "`Authorization: Bearer <token>`."
+  },
+  {
+   "q": "OAuth2 server banne ke liye kya chahiye?",
+   "options": [
+    "Sanctum",
+    "Passport",
+    "Fortify",
+    "Breeze"
+   ],
+   "answer": 1,
+   "why": "Passport OAuth2 server deta hai."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Session aur token authentication mein farak?",
+   "a": "Session mein server session store karta hai aur browser cookie bhejta hai. Token mein client har request mein header ke through token bhejta hai (stateless)."
+  },
+  {
+   "q": "Sanctum aur Passport mein kab kya?",
+   "a": "Sanctum SPA/mobile/simple tokens ke liye. Passport jab OAuth2 (third-party apps) chahiye."
+  },
+  {
+   "q": "Bearer token kya hai?",
+   "a": "`Authorization: Bearer <token>` header mein bheja jaane wala access token."
+  },
+  {
+   "q": "SPA ke liye API tokens kyun nahi?",
+   "a": "Docs ke hisaab se SPA ke liye Sanctum ki cookie-based session authentication use karte hain, kyunki browser mein token chori ka risk zyada hai."
+  },
+  {
+   "q": "Token security ke basic rules?",
+   "a": "HTTPS, hashed storage, expiry, minimal abilities, per-device tokens, aur revoke ka tareeka."
+  }
+ ],
+ "summary": [
+  "Web: session cookie. API: stateless token.",
+  "Sanctum: SPA cookie auth aur simple API tokens. Passport: OAuth2 server.",
+  "Token `Authorization: Bearer` header mein, URL mein nahi.",
+  "Token ko password jaisa maano: HTTPS, expiry, abilities, revoke.",
+  "Dono `install:api` se install hote hain."
+ ]
+}

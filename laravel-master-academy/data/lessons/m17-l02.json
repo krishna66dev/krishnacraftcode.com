@@ -1,0 +1,215 @@
+{
+ "id": "m17-l02",
+ "title": "Queues: Jobs banana aur Dispatch karna",
+ "minutes": 45,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Queue kyun chahiye samajhna",
+  "Queue connections aur drivers (`database`, `redis`, `sync`) jaanna",
+  "`make:job` se job banana aur `dispatch()` karna",
+  "Delay, queue naam aur `dispatchSync` jaanna",
+  "`afterCommit` ka idea samajhna"
+ ],
+ "prerequisites": [
+  "Events aur Listeners (m17-l01)"
+ ],
+ "sections": [
+  {
+   "heading": "Queue kyun?",
+   "body": "Kuch kaam dheeme hote hain: email bhejna, PDF banana, image resize, report export. Agar ye sab user ki request ke andar chalein, to page dheema khulta hai ya timeout ho jaata hai. **Queue** inhe ek line mein rakh deti hai aur ek alag **worker** process unhe peeche se chalata hai. User ko turant response mil jaata hai.",
+   "callout": {
+    "kind": "tip",
+    "text": "Queue = tickets ki line. Web request ticket deti hai, worker ticket padh ke kaam karta hai."
+   }
+  },
+  {
+   "heading": "Connections aur drivers",
+   "body": "Queue ke kai drivers hain: `sync` (turant, queue nahi), `database`, `redis`, `sqs`, `beanstalkd`. Naye Laravel projects ka default **`database`** hai (13 ke liye bhi), isliye shuru karne ke liye alag server nahi chahiye.",
+   "code": [
+    {
+     "file": ".env (naye project ka default)",
+     "lang": "ini",
+     "code": "QUEUE_CONNECTION=database"
+    },
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan migrate   # jobs, job_batches, failed_jobs tables"
+    }
+   ],
+   "explain": [
+    "`jobs` table queue ki line hai. `failed_jobs` table fail hue jobs ki. `job_batches` batches ke liye (lesson 05).",
+    "Production mein bade traffic ke liye Redis jaisa driver tez hota hai. Seekhne ke liye `database` kaafi hai.",
+    "`sync` driver mein job turant (request ke andar) chalta hai, local testing ke liye."
+   ]
+  },
+  {
+   "heading": "Real-world example: Invoice banane ka job",
+   "body": "Job ek class hai jisme `handle()` mein asli kaam hota hai.",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan make:job GenerateInvoice"
+    },
+    {
+     "file": "app/Jobs/GenerateInvoice.php",
+     "lang": "php",
+     "code": "<?php\n\nnamespace App\\Jobs;\n\nuse App\\Models\\Order;\nuse Illuminate\\Contracts\\Queue\\ShouldQueue;\nuse Illuminate\\Foundation\\Queue\\Queueable;\nuse Illuminate\\Support\\Facades\\Storage;\n\nclass GenerateInvoice implements ShouldQueue\n{\n    use Queueable;\n\n    public function __construct(public Order $order) {}\n\n    public function handle(): void\n    {\n        // Asli PDF library ke bajaye abhi ek simple file\n        Storage::put(\n            \"invoices/{$this->order->id}.txt\",\n            \"Invoice for order #{$this->order->id}\"\n        );\n    }\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`implements ShouldQueue` batata hai ki yeh background mein chalega.",
+    "Constructor mein `Order` model do: Laravel use sirf id ke roop mein serialize karta hai aur worker mein dobara database se load karta hai.",
+    "Generated file ka dhancha `make:job` jo banata hai wahi rakho (naye Laravel mein `Queueable` trait use hota hai)."
+   ]
+  },
+  {
+   "heading": "Job dispatch karna",
+   "body": "Controller ya listener se job queue mein daalte ho:",
+   "code": [
+    {
+     "file": "controller / listener",
+     "lang": "php",
+     "code": "use App\\Jobs\\GenerateInvoice;\n\nGenerateInvoice::dispatch($order);                                   // default queue par\n\nGenerateInvoice::dispatch($order)->onQueue('invoices');              // alag queue\nGenerateInvoice::dispatch($order)->delay(now()->addMinutes(5));      // 5 minute baad\nGenerateInvoice::dispatch($order)->afterCommit();                    // DB transaction commit ke baad\n\nGenerateInvoice::dispatchSync($order);                               // turant, queue ke bina\nGenerateInvoice::dispatchAfterResponse($order);                      // response bhejne ke baad\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`onQueue('invoices')` – naam wali queue (worker kaunsi queues sunega, yeh lesson 03 mein).",
+    "`delay(...)` – itni der baad hi worker job uthayega.",
+    "`afterCommit()` – agar dispatch transaction ke andar ho to job commit ke baad queue mein jayega, warna worker data dhoondh nahi payega.",
+    "`dispatchSync` testing ya turant kaam ke liye."
+   ]
+  },
+  {
+   "heading": "Job queue mein gaya, ab?",
+   "body": "Dispatch ke baad job `jobs` table mein ek row ban jaata hai. Jab tak **worker chalta nahi**, kuch nahi hoga. Agle lesson mein worker chalana seekhenge. Abhi check karo:",
+   "code": [
+    {
+     "file": "Tinker",
+     "lang": "php",
+     "code": "DB::table('jobs')->count();       // kitne jobs line mein\n"
+    }
+   ],
+   "callout": {
+    "kind": "warn",
+    "text": "Sabse aam galti: job dispatch kiya par `php artisan queue:work` chalaya hi nahi. Job `jobs` table mein padha rehta hai aur kuch nahi hota."
+   }
+  }
+ ],
+ "versionDiff": {
+  "heading": "Queues: Laravel 11, 12 aur 13",
+  "intro": "Jobs, `dispatch()`, delay aur `onQueue` teeno versions mein same hain. Laravel 13 mein job settings ke liye attributes aur queue routing aaye hain (agle lessons).",
+  "items": {
+   "11": "Default `QUEUE_CONNECTION=database`; `jobs`, `job_batches`, `failed_jobs` tables default migrations mein.",
+   "12": "Same as 11.",
+   "13": "Same. 13 docs mein `Queue::route()` aur job attributes (`#[Tries]` etc.) naye hain (lesson 04 aur 05)."
+  }
+ },
+ "errors": [
+  {
+   "error": "Job queue mein gaya par chal hi nahi raha",
+   "cause": "Worker (`queue:work`) chal nahi raha.",
+   "fix": "`php artisan queue:work` chalao (ya local mein `composer run dev`)."
+  },
+  {
+   "error": "SQLSTATE: Base table or view not found: 1146 Table 'jobs' doesn't exist",
+   "cause": "Queue tables ki migration chali nahi.",
+   "fix": "`php artisan migrate` (default migrations mein `jobs` table hai)."
+  },
+  {
+   "error": "Job mein Model [App\\Models\\Order] not found",
+   "cause": "Dispatch ke baad record delete hua, ya transaction commit nahi hua tha.",
+   "fix": "`afterCommit()` lagao aur model missing case handle karo."
+  }
+ ],
+ "debug": {
+  "body": "Queue ki halat dekhne ke liye `jobs` table aur worker ka output.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan db:table jobs\nphp artisan queue:work --once   # sirf ek job chalao aur ruk jao"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Pehla job banao:",
+  "tasks": [
+   "`QUEUE_CONNECTION=database` check karo aur `migrate` chalao",
+   "`GenerateInvoice` job banao aur `handle()` mein file likho",
+   "Controller se job dispatch karo aur `jobs` table mein row dekho",
+   "`dispatchSync` se turant chalake farak dekho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Queue ka fayda?",
+   "options": [
+    "Database tez",
+    "Dheema kaam background mein, user ko turant response",
+    "Routes tez",
+    "Security"
+   ],
+   "answer": 1,
+   "why": "Worker peeche se kaam karta hai."
+  },
+  {
+   "q": "Naye Laravel project ka default queue driver?",
+   "options": [
+    "sync",
+    "database",
+    "redis",
+    "sqs"
+   ],
+   "answer": 1,
+   "why": "`QUEUE_CONNECTION=database` default hai."
+  },
+  {
+   "q": "Job ko 5 minute baad chalane ke liye?",
+   "options": [
+    "->wait(5)",
+    "`->delay(now()->addMinutes(5))`",
+    "->later()",
+    "->sleep(5)"
+   ],
+   "answer": 1,
+   "why": "`delay()`."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Queue kyun use karte hain?",
+   "a": "Dheema kaam (email, PDF, resize) background worker ko dene ke liye, taaki request tez rahe."
+  },
+  {
+   "q": "Laravel ke queue drivers kaunse hain?",
+   "a": "`sync`, `database`, `redis`, `sqs`, `beanstalkd` etc. Naye project ka default `database`."
+  },
+  {
+   "q": "Job aur Listener mein farak?",
+   "a": "Job ek specific kaam ki class. Listener ek event par chalne wali class jo queue par bhi bheji ja sakti hai."
+  },
+  {
+   "q": "`afterCommit` kyun?",
+   "a": "Transaction ke andar dispatch hone par job commit se pehle chal sakta hai, to data nahi milega."
+  },
+  {
+   "q": "`dispatchSync` kab?",
+   "a": "Turant chalana ho, jaise testing ya chhote kaam, queue ke bina."
+  }
+ ],
+ "summary": [
+  "Queue = dheema kaam background worker ko.",
+  "Default driver `database`; tables: `jobs`, `job_batches`, `failed_jobs`.",
+  "`make:job`, `ShouldQueue`, `Queueable`, `dispatch()`.",
+  "`onQueue`, `delay`, `afterCommit`, `dispatchSync`.",
+  "Worker chalana zaroori (agla lesson)."
+ ]
+}

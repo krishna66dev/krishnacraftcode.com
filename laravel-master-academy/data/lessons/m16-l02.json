@@ -1,0 +1,212 @@
+{
+ "id": "m16-l02",
+ "title": "Sanctum API Tokens: Login, Logout aur Revoke",
+ "minutes": 50,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Sanctum setup (`install:api`, `HasApiTokens`, migration) karna",
+  "Login endpoint se token dena (`createToken`)",
+  "`auth:sanctum` se routes protect karna",
+  "Logout (current token) aur revoke (all/specific) karna",
+  "Token expiration set karna"
+ ],
+ "prerequisites": [
+  "API Authentication Concepts (m16-l01)",
+  "Hashing (m11-l04)"
+ ],
+ "sections": [
+  {
+   "heading": "Setup",
+   "body": "Docs ke hisaab se Sanctum `install:api` se install hota hai. User model mein `HasApiTokens` trait jodo.",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan install:api\nphp artisan migrate"
+    },
+    {
+     "file": "app/Models/User.php",
+     "lang": "php",
+     "code": "use Laravel\\Sanctum\\HasApiTokens;\n\nclass User extends Authenticatable\n{\n    use HasApiTokens, HasFactory, Notifiable;\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`install:api` API route file, Sanctum aur `personal_access_tokens` table ki migration set karta hai. `migrate` zaroor chalao.",
+    "`HasApiTokens` trait se `createToken()` aur `tokens` relationship milte hain."
+   ]
+  },
+  {
+   "heading": "Real-world example: Mobile app login se token",
+   "body": "Mobile app email, password aur `device_name` bhejti hai. Sahi ho to ek token milta hai jo ab har request ke saath jaayega.",
+   "code": [
+    {
+     "file": "routes/api.php",
+     "lang": "php",
+     "code": "use App\\Http\\Controllers\\Api\\AuthTokenController;\n\nRoute::prefix('v1')->group(function () {\n    Route::post('/login', [AuthTokenController::class, 'store'])->middleware('throttle:5,1');\n\n    Route::middleware('auth:sanctum')->group(function () {\n        Route::get('/user', fn (Request $request) => $request->user());\n        Route::post('/logout', [AuthTokenController::class, 'destroy']);\n    });\n});\n"
+    },
+    {
+     "file": "app/Http/Controllers/Api/AuthTokenController.php",
+     "lang": "php",
+     "code": "<?php\n\nnamespace App\\Http\\Controllers\\Api;\n\nuse App\\Http\\Controllers\\Controller;\nuse App\\Models\\User;\nuse Illuminate\\Http\\Request;\nuse Illuminate\\Support\\Facades\\Hash;\nuse Illuminate\\Validation\\ValidationException;\n\nclass AuthTokenController extends Controller\n{\n    public function store(Request $request)\n    {\n        $data = $request->validate([\n            'email'       => ['required', 'email'],\n            'password'    => ['required'],\n            'device_name' => ['required', 'string', 'max:100'],\n        ]);\n\n        $user = User::where('email', $data['email'])->first();\n\n        if (! $user || ! Hash::check($data['password'], $user->password)) {\n            throw ValidationException::withMessages([\n                'email' => ['Email ya password galat hai.'],\n            ]);\n        }\n\n        return response()->json([\n            'token' => $user->createToken($data['device_name'])->plainTextToken,\n        ]);\n    }\n\n    public function destroy(Request $request)\n    {\n        $request->user()->currentAccessToken()->delete();   // sirf is device ka token\n\n        return response()->noContent();\n    }\n}\n",
+     "editable": true
+    },
+    {
+     "file": "terminal (try karo)",
+     "lang": "bash",
+     "code": "curl -X POST http://localhost:8000/api/v1/login \\\n  -H \"Accept: application/json\" -H \"Content-Type: application/json\" \\\n  -d '{\"email\":\"a@example.com\",\"password\":\"secret123\",\"device_name\":\"my-phone\"}'\n# {\"token\":\"1|AbC...\"}\n\ncurl -H \"Accept: application/json\" -H \"Authorization: Bearer 1|AbC...\" \\\n  http://localhost:8000/api/v1/user\n"
+    }
+   ],
+   "explain": [
+    "`createToken('device_name')` ek `NewAccessToken` deta hai, `->plainTextToken` use text mein deta hai. **Plain text token sirf ek baar milta hai**, database mein hash store hota hai.",
+    "`auth:sanctum` middleware token ya (SPA ke liye) session se user pehchaanta hai.",
+    "Login par `throttle:5,1` lagao taaki brute force na ho (Module 11 ka rule).",
+    "Galat credentials par `ValidationException` 422 JSON deta hai."
+   ]
+  },
+  {
+   "heading": "Logout, revoke aur expiry",
+   "body": "Tokens ko database se delete karke revoke karte ho:",
+   "code": [
+    {
+     "file": "tokens ko manage karna",
+     "lang": "php",
+     "code": "// Is device ka token (logout)\n$request->user()->currentAccessToken()->delete();\n\n// User ke saare tokens (saare devices se logout)\n$request->user()->tokens()->delete();\n\n// Ek specific token\n$request->user()->tokens()->where('id', $tokenId)->delete();\n\n// Tokens ki list (settings page ke liye)\n$request->user()->tokens;\n",
+     "editable": true
+    },
+    {
+     "file": "token expiry (per token)",
+     "lang": "php",
+     "code": "return $user->createToken('mobile', ['*'], now()->addDays(30))->plainTextToken;\n"
+    },
+    {
+     "file": "config/sanctum.php",
+     "lang": "php",
+     "code": "// minutes mein, null ka matlab kabhi expire nahi\n'expiration' => 60 * 24 * 30,   // 30 din\n"
+    }
+   ],
+   "explain": [
+    "`createToken(name, abilities, expiresAt)` – teesra argument token ki expiry (docs ke hisaab se).",
+    "`config/sanctum.php` ka `expiration` sab tokens ka default expiry minutes mein hai.",
+    "Password badalne par user ke saare tokens revoke karna achhi aadat hai: `$user->tokens()->delete()`."
+   ],
+   "callout": {
+    "kind": "warn",
+    "text": "Token ko response mein sirf login ke waqt bhejo. Baad mein kisi endpoint se plain token wapas nahi mil sakta, aur logs mein token mat likho."
+   }
+  }
+ ],
+ "versionDiff": {
+  "heading": "Sanctum tokens: Laravel 11, 12 aur 13",
+  "intro": "`HasApiTokens`, `createToken`, `auth:sanctum` aur revoke teeno versions mein same hain.",
+  "items": {
+   "11": "`install:api` Sanctum setup karta hai. `createToken` ke baad `plainTextToken`.",
+   "12": "Same as 11.",
+   "13": "Same as 11. 13 docs mein bhi `createToken('name', ['abilities'], $expiresAt)`."
+  }
+ },
+ "errors": [
+  {
+   "error": "Call to undefined method App\\Models\\User::createToken()",
+   "cause": "User model mein `HasApiTokens` trait nahi hai.",
+   "fix": "`use Laravel\\Sanctum\\HasApiTokens;` aur class mein `use HasApiTokens, ...`."
+  },
+  {
+   "error": "Table 'personal_access_tokens' doesn't exist",
+   "cause": "Migration chali nahi.",
+   "fix": "`php artisan migrate` chalao (`install:api` ke baad)."
+  },
+  {
+   "error": "401 Unauthenticated (token ke saath bhi)",
+   "cause": "`Authorization: Bearer` header galat, token expire/revoke ho gaya, ya `Accept: application/json` nahi.",
+   "fix": "Header sahi bhejo, naya token lo, aur `Accept: application/json` lagao."
+  }
+ ],
+ "debug": {
+  "body": "Tokens database mein dekho aur Tinker se token banao.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan db:table personal_access_tokens\nphp artisan tinker\n>>> $u = App\\Models\\User::first();\n>>> $u->createToken('test')->plainTextToken"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Token login banao:",
+  "tasks": [
+   "`install:api`, `migrate` chalao aur `HasApiTokens` lagao",
+   "`AuthTokenController` ke `store` aur `destroy` likho",
+   "curl se login karke token lo aur `/api/v1/user` kholo",
+   "Logout ke baad wahi token dobara use karke 401 dekho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Plain text token kitni baar milta hai?",
+   "options": [
+    "Hamesha",
+    "Sirf create ke waqt ek baar",
+    "Har request par",
+    "Kabhi nahi"
+   ],
+   "answer": 1,
+   "why": "Database mein hash rehta hai, plain token sirf ek baar."
+  },
+  {
+   "q": "Is device ka token hatane ke liye?",
+   "options": [
+    "tokens()->delete()",
+    "`currentAccessToken()->delete()`",
+    "logout()",
+    "token()->remove()"
+   ],
+   "answer": 1,
+   "why": "`$request->user()->currentAccessToken()->delete()`."
+  },
+  {
+   "q": "Token ki expiry kaise set karte hain?",
+   "options": [
+    "createToken ka teesra argument ya `config/sanctum.php` ka `expiration`",
+    "`.env` ke `TOKEN_LIFE`",
+    "Sirf database",
+    "Nahi hota"
+   ],
+   "answer": 0,
+   "why": "Teesra argument (per token) ya config."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Sanctum token kaise issue karte hain?",
+   "a": "User model mein `HasApiTokens`, aur `$user->createToken('name')->plainTextToken`."
+  },
+  {
+   "q": "Sanctum token kaise store hota hai?",
+   "a": "Database mein hash (plain text nahi), `personal_access_tokens` table mein."
+  },
+  {
+   "q": "Logout aur revoke all mein farak?",
+   "a": "`currentAccessToken()->delete()` sirf is token ko, `tokens()->delete()` user ke saare tokens ko."
+  },
+  {
+   "q": "Token expiry kaise set karte hain?",
+   "a": "`createToken(name, abilities, expiresAt)` ya `config/sanctum.php` mein `expiration`."
+  },
+  {
+   "q": "Login endpoint par rate limit kyun?",
+   "a": "Brute force password guessing se bachne ke liye."
+  }
+ ],
+ "summary": [
+  "`install:api`, `migrate`, `HasApiTokens`.",
+  "Login: validate, `Hash::check`, `createToken(device)->plainTextToken`.",
+  "`auth:sanctum` se routes protect.",
+  "Logout `currentAccessToken()->delete()`, revoke all `tokens()->delete()`.",
+  "Token ko expiry do aur login par throttle lagao."
+ ]
+}

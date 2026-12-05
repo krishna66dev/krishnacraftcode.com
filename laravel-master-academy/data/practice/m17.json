@@ -1,0 +1,136 @@
+{
+ "mcq": [
+  {
+   "q": "Event aur listener ka fayda?",
+   "options": [
+    "Database tez",
+    "Kaam alag classes mein baant kar loosely coupled rakhna",
+    "Routes badalna",
+    "Cache"
+   ],
+   "answer": 1,
+   "why": "Dispatch karne wale ko listeners ka pata nahi hota."
+  },
+  {
+   "q": "Naye Laravel project ka default queue driver?",
+   "options": [
+    "sync",
+    "database",
+    "redis",
+    "sqs"
+   ],
+   "answer": 1,
+   "why": "`QUEUE_CONNECTION=database`."
+  },
+  {
+   "q": "Deploy ke baad kya chalana chahiye?",
+   "options": [
+    "queue:work",
+    "`php artisan queue:restart`",
+    "migrate:fresh",
+    "cache:clear hi"
+   ],
+   "answer": 1,
+   "why": "Worker ko naya code load karne ke liye."
+  },
+  {
+   "q": "Saari koshishein khatam hone par kya chalta hai?",
+   "options": [
+    "handle()",
+    "`failed()` method",
+    "boot()",
+    "terminate()"
+   ],
+   "answer": 1,
+   "why": "`failed()` aur job `failed_jobs` mein jaata hai."
+  },
+  {
+   "q": "Jobs ko ek ke baad ek chalane ke liye?",
+   "options": [
+    "Bus::batch",
+    "`Bus::chain`",
+    "dispatchSync",
+    "delay"
+   ],
+   "answer": 1,
+   "why": "Chain."
+  },
+  {
+   "q": "Server par scheduler ke liye kitni cron lines chahiye?",
+   "options": [
+    "Har task ke liye ek",
+    "Sirf ek: har minute `schedule:run`",
+    "Koi nahi",
+    "Do"
+   ],
+   "answer": 1,
+   "why": "Ek line."
+  }
+ ],
+ "assignments": [
+  {
+   "title": "Welcome flow",
+   "level": "Intermediate",
+   "brief": "User register hone par event aur queued listeners banao.",
+   "tasks": [
+    "`UserRegistered` event aur `SendWelcomeMessage` (queued) listener banao",
+    "Registration controller mein `UserRegistered::dispatch($user)` lagao",
+    "`php artisan event:list` se mapping dekho",
+    "`queue:work` chalao aur log mein message dekho"
+   ],
+   "explain": "Listener par `ShouldQueue` aur worker chalna zaroori.",
+   "solution": [
+    {
+     "file": "app/Listeners/SendWelcomeMessage.php",
+     "lang": "php",
+     "code": "class SendWelcomeMessage implements ShouldQueue\n{\n    public function handle(UserRegistered $event): void\n    {\n        logger(\"Welcome {$event->user->name}\");\n    }\n}\n"
+    }
+   ]
+  },
+  {
+   "title": "Reliable job aur scheduler",
+   "level": "Intermediate",
+   "brief": "Retries, failed handling aur schedule jodo.",
+   "tasks": [
+    "`GenerateReport` job banao (`$tries=3`, `$backoff=[10,60]`, `failed()` mein log)",
+    "Job ko jaan-bujh ke fail karao aur `queue:failed`/`queue:retry` try karo",
+    "`queue:prune-failed --hours=48` ko daily schedule karo",
+    "`schedule:list` se verify karo"
+   ],
+   "explain": "Retries ke beech backoff, saari koshishein khatam hone par `failed()`.",
+   "solution": [
+    {
+     "file": "routes/console.php",
+     "lang": "php",
+     "code": "Schedule::command('queue:prune-failed --hours=48')->daily();\nSchedule::job(new GenerateReport)->dailyAt('02:00')->timezone('Asia/Kolkata');\n"
+    }
+   ]
+  }
+ ],
+ "interview": [
+  {
+   "q": "What is the difference between an event and a job?",
+   "a": "Event ek ghatna ka elaan hai jis par kai listeners kaam kar sakte hain. Job ek specific kaam ki class jo queue mein jaati hai."
+  },
+  {
+   "q": "How do you run queued jobs?",
+   "a": "Job `ShouldQueue` ke saath dispatch karo aur worker `php artisan queue:work` chalao (production mein Supervisor)."
+  },
+  {
+   "q": "What happens when a job fails?",
+   "a": "`$tries` tak retry (backoff ke saath), phir `failed()` aur `failed_jobs` table; `queue:retry` se dobara."
+  },
+  {
+   "q": "What is the difference between queue:work and queue:listen?",
+   "a": "`work` app ko memory mein rakhta hai (tez, restart zaroori), `listen` har job par reload (dheema)."
+  },
+  {
+   "q": "How does the Laravel scheduler work?",
+   "a": "Ek cron `schedule:run` har minute, aur tasks `routes/console.php` mein `Schedule::...` se."
+  },
+  {
+   "q": "How do you test events and jobs?",
+   "a": "`Event::fake`, `Queue::fake`, `Bus::fake`, ya job ka `handle()` seedha chalao."
+  }
+ ]
+}

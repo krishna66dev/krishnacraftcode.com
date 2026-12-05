@@ -1,0 +1,233 @@
+{
+ "id": "m15-l02",
+ "title": "API Resources: Models ko JSON mein badalna",
+ "minutes": 45,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "`make:resource` se resource class banana",
+  "`toArray()` mein data shape tay karna",
+  "`whenLoaded` aur `when` se conditional fields dena",
+  "Collections aur pagination (`links`, `meta`) samajhna",
+  "Laravel 13 ke `toResource()` aur JSON:API resources ka idea jaanna"
+ ],
+ "prerequisites": [
+  "REST Concepts aur API Routes (m15-l01)",
+  "Eloquent Relationships (Module 08)"
+ ],
+ "sections": [
+  {
+   "heading": "Resource kyun?",
+   "body": "Model ko seedha return karo to uske saare columns (jaise `cost_price`, `password`) JSON mein chale jaate hain. **API Resource** ek transformation layer hai: tum tay karte ho kaunsi fields, kis naam se aur kis format mein jaayengi. Database badle to API ka shape wahi rehta hai.",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan make:resource ProductResource\nphp artisan make:resource ProductCollection"
+    }
+   ]
+  },
+  {
+   "heading": "Real-world example: ProductResource",
+   "body": "`toArray()` mein output ka shape likho:",
+   "code": [
+    {
+     "file": "app/Http/Resources/ProductResource.php",
+     "lang": "php",
+     "code": "<?php\n\nnamespace App\\Http\\Resources;\n\nuse Illuminate\\Http\\Request;\nuse Illuminate\\Http\\Resources\\Json\\JsonResource;\n\nclass ProductResource extends JsonResource\n{\n    public function toArray(Request $request): array\n    {\n        return [\n            'id'         => $this->id,\n            'name'       => $this->name,\n            'sku'        => $this->sku,\n            'price'      => (float) $this->price,\n            'stock'      => $this->stock,\n            'is_active'  => $this->is_active,\n            'category'   => new CategoryResource($this->whenLoaded('category')),\n            'cost_price' => $this->when($request->user()?->isAdmin(), $this->cost_price),\n            'created_at' => $this->created_at?->toIso8601String(),\n        ];\n    }\n}\n",
+     "editable": true
+    },
+    {
+     "file": "app/Http/Controllers/Api/ProductApiController.php",
+     "lang": "php",
+     "code": "use App\\Http\\Resources\\ProductResource;\n\npublic function show(Product $product)\n{\n    return new ProductResource($product->load('category'));\n}\n\npublic function index()\n{\n    return ProductResource::collection(Product::with('category')->paginate(15));\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`$this->id` – resource ke andar model ki properties seedhi milti hain.",
+    "`whenLoaded('category')` – category tabhi jaati hai jab pehle se eager load hui ho (N+1 nahi hota).",
+    "`when(condition, value)` – field sirf condition true par, jaise `cost_price` sirf admin ke liye.",
+    "`toIso8601String()` – date ko standard format mein."
+   ]
+  },
+  {
+   "heading": "Response ka shape (wrapper, pagination)",
+   "body": "Resource ka response default mein `data` key ke andar aata hai. Paginated collection mein `links` aur `meta` bhi jud jaate hain:",
+   "code": [
+    {
+     "file": "GET /api/v1/products?page=1 (chhota roop)",
+     "lang": "json",
+     "code": "{\n  \"data\": [\n    { \"id\": 1, \"name\": \"Wireless Mouse\", \"price\": 799.5, \"category\": { \"id\": 2, \"name\": \"Electronics\" } }\n  ],\n  \"links\": { \"first\": \"...?page=1\", \"last\": \"...?page=4\", \"prev\": null, \"next\": \"...?page=2\" },\n  \"meta\": { \"current_page\": 1, \"per_page\": 15, \"total\": 52 }\n}"
+    },
+    {
+     "file": "AppServiceProvider::boot()",
+     "lang": "php",
+     "code": "use Illuminate\\Http\\Resources\\Json\\JsonResource;\n\n// Agar `data` wrapper nahi chahiye:\nJsonResource::withoutWrapping();\n"
+    }
+   ],
+   "explain": [
+    "Paginated data par `ResourceCollection` `links` aur `meta` apne aap jodta hai.",
+    "`withoutWrapping()` sab resources se `data` wrapper hata deta hai. Frontend team ke saath tay karke hi badlo.",
+    "Extra info dene ke liye `->additional(['version' => 'v1'])`."
+   ]
+  },
+  {
+   "heading": "Laravel 13: toResource() aur UseResource",
+   "body": "Laravel 13 ke docs mein model par seedha `toResource()` aata hai. Laravel `Http\\Resources` namespace mein model ke naam wala resource (jaise `ProductResource`) khud dhundh leta hai. Alag resource ho to model par `#[UseResource(...)]` attribute bhi hai.",
+   "code": [
+    {
+     "file": "controller (Laravel 13 style)",
+     "lang": "php",
+     "code": "public function show(Product $product)\n{\n    return $product->load('category')->toResource();\n}\n\npublic function index()\n{\n    return Product::with('category')->get()->toResourceCollection();\n}\n",
+     "variants": {
+      "11": "public function show(Product $product)\n{\n    return new ProductResource($product->load('category'));\n}\n",
+      "12": "public function show(Product $product)\n{\n    return new ProductResource($product->load('category'));\n}\n",
+      "13": "public function show(Product $product)\n{\n    return $product->load('category')->toResource();\n}\n"
+     }
+    }
+   ],
+   "explain": [
+    "`new ProductResource($product)` sab versions mein chalta hai.",
+    "`toResource()` 13 docs mein documented hai. Apne project ke version mein available hai ya nahi, uske docs dekh lo."
+   ]
+  },
+  {
+   "heading": "JSON:API resources (Laravel 13)",
+   "body": "Agar tumhe **JSON:API** standard ka response chahiye (jisme `type`, `id`, `attributes`, `relationships` hote hain), to Laravel 13 ke docs mein `JsonApiResource` hai. Generate karne ke liye:",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan make:resource PostResource --json-api"
+    },
+    {
+     "file": "app/Http/Resources/PostResource.php (dhancha)",
+     "lang": "php",
+     "code": "use Illuminate\\Http\\Resources\\JsonApi\\JsonApiResource;\n\nclass PostResource extends JsonApiResource\n{\n    // Generated class mein $attributes aur $relationships properties hoti hain,\n    // unhe apne fields aur relations se bharo.\n}\n"
+    }
+   ],
+   "explain": [
+    "Docs ke hisaab se relationships tabhi serialize hote hain jab client `include` query parameter mein maange. Sparse fieldsets (`fields`) bhi supported hain.",
+    "Incoming filters/sorts parse karne ke liye docs Spatie ka Laravel Query Builder package suggest karte hain.",
+    "Seekhne ke liye pehle normal `JsonResource` achhe se samjho. JSON:API tab lo jab client ya team ko us standard ki zarurat ho."
+   ],
+   "callout": {
+    "kind": "tip",
+    "text": "Generated class ke andar ke properties ka exact shape official 13.x docs ke 'JSON:API Resources' section se milao."
+   }
+  }
+ ],
+ "versionDiff": {
+  "heading": "API Resources: Laravel 11, 12 aur 13",
+  "intro": "`JsonResource`, `ResourceCollection`, `whenLoaded` aur pagination meta teeno versions mein same hain. Laravel 13 mein kuch naye shortcuts aur JSON:API support aaye hain.",
+  "items": {
+   "11": "`new ProductResource($model)` aur `ProductResource::collection($paginator)`.",
+   "12": "Same as 11.",
+   "13": "Docs mein `$model->toResource()`, `->toResourceCollection()`, model attributes `#[UseResource]`/`#[UseResourceCollection]` aur `JsonApiResource` (`make:resource --json-api`)."
+  }
+ },
+ "errors": [
+  {
+   "error": "Resource mein sab kuch null aa raha hai ya `Undefined property`",
+   "cause": "Resource ko model ki jagah galat object diya, ya `toArray()` mein property ka naam galat hai.",
+   "fix": "`new ProductResource($product)` aur model ke columns ke naam dekho."
+  },
+  {
+   "error": "Category har baar N+1 queries chala rahi hai",
+   "cause": "`whenLoaded` ke bina `$this->category` use kiya aur eager load nahi kiya.",
+   "fix": "Controller mein `with('category')` lagao aur resource mein `whenLoaded` use karo."
+  },
+  {
+   "error": "Admin-only field sab ko dikh raha hai",
+   "cause": "`when()` mein condition nahi lagayi.",
+   "fix": "`$this->when($request->user()?->isAdmin(), $this->cost_price)`."
+  }
+ ],
+ "debug": {
+  "body": "Resource ka output Tinker ya Postman/curl se dekho.",
+  "code": [
+   {
+    "file": "Tinker",
+    "lang": "php",
+    "code": "use App\\Http\\Resources\\ProductResource;\n\n(new ProductResource(App\\Models\\Product::first()))->resolve();\n"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Resource banao:",
+  "tasks": [
+   "`make:resource ProductResource` banao aur 6 fields do",
+   "`whenLoaded('category')` se category jodo (controller mein `with('category')`)",
+   "`when()` se `cost_price` sirf admin ko do",
+   "Paginated collection ka `links` aur `meta` curl se dekho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "API Resource ka fayda?",
+   "options": [
+    "Database banata hai",
+    "Model se JSON mein kaunsi fields jaayengi yeh tay karna",
+    "Routes banata hai",
+    "Cache karta hai"
+   ],
+   "answer": 1,
+   "why": "Transformation layer: shape tumhare control mein."
+  },
+  {
+   "q": "`whenLoaded('category')` kab field deta hai?",
+   "options": [
+    "Hamesha",
+    "Jab relation pehle se load ho",
+    "Kabhi nahi",
+    "Sirf admin ko"
+   ],
+   "answer": 1,
+   "why": "Relation loaded ho to hi include hota hai, N+1 nahi."
+  },
+  {
+   "q": "Paginated resource collection mein kya aata hai?",
+   "options": [
+    "Sirf data",
+    "`data`, `links` aur `meta`",
+    "Sirf meta",
+    "Kuch nahi"
+   ],
+   "answer": 1,
+   "why": "Pagination ke saath `links` aur `meta` aate hain."
+  }
+ ],
+ "interview": [
+  {
+   "q": "API Resource kya hai?",
+   "a": "Eloquent model ko JSON mein badalne wali class jo tay karti hai ki kaunsi fields aur kis shape mein jaayengi."
+  },
+  {
+   "q": "Model ko seedha return karna kyun theek nahi?",
+   "a": "Saare columns (sensitive bhi) expose ho sakte hain, aur DB badalne par API toot sakti hai."
+  },
+  {
+   "q": "`whenLoaded` aur `when` mein farak?",
+   "a": "`whenLoaded` relationship loaded ho to include. `when` kisi bhi condition par field include."
+  },
+  {
+   "q": "Resource collection mein pagination kaise aati hai?",
+   "a": "`ProductResource::collection($paginator)` `data`, `links` aur `meta` ke saath."
+  },
+  {
+   "q": "JSON:API resources kya hain?",
+   "a": "Laravel 13 ke `JsonApiResource` jo JSON:API specification wale response (type, id, attributes, relationships) banate hain."
+  }
+ ],
+ "summary": [
+  "Resource = model se JSON ki transformation layer.",
+  "`toArray()` mein shape, `whenLoaded` aur `when` conditional fields.",
+  "`ProductResource::collection($paginator)` links/meta ke saath.",
+  "`withoutWrapping()` se `data` wrapper hata sakte ho.",
+  "Laravel 13: `toResource()`, `#[UseResource]`, `JsonApiResource` (`--json-api`)."
+ ]
+}

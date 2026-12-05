@@ -63,5 +63,8 @@ Open http://localhost:8000. An internet connection is needed for the CDN librari
 - [x] Module 13: Middleware (6 lessons, with practice set)
 - [x] Module 14: File Upload and Storage (6 lessons, with practice set)
 - [x] Batch 3 complete (Modules 10 to 14, 77 lessons in total so far)
-- [ ] Batch 4: Modules 15 to 19, then Batches 5 to 6
+- [x] Module 15: REST API Development (6 lessons, with practice set)
+- [x] Module 16: Laravel Sanctum and Passport (6 lessons, with practice set)
+- [x] Module 17: Events, Listeners and Queues (6 lessons, with practice set)
+- [ ] Batch 4 remaining: Modules 18 to 19, then Batches 5 to 6
 - After adding lessons: add them to `data/modules.json`, then run `python tools/build_search_index.py`.

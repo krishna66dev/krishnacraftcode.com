@@ -1,0 +1,193 @@
+{
+ "id": "m16-l06",
+ "title": "Mini Project: Secure Products API (Sanctum)",
+ "minutes": 50,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Module 15 ke Products API ko Sanctum se secure karna",
+  "Login/logout token endpoints jodna",
+  "Abilities aur Policies ek saath lagana",
+  "Poore flow ke tests likhna"
+ ],
+ "prerequisites": [
+  "Sanctum SPA Authentication (m16-l04)",
+  "Products API (m15-l06)",
+  "Policies (m12-l02)"
+ ],
+ "sections": [
+  {
+   "heading": "Plan",
+   "body": "Products API (Module 15) ke write endpoints ab secure honge:\n\n- `POST /api/v1/login` – token deta hai (rate limited).\n- `POST /api/v1/logout` – current token hatata hai.\n- `GET products` (index/show) – public.\n- `POST/PUT/DELETE products` – `auth:sanctum` + `abilities:products:write` + Policy.\n- Admin ko `products:write` ability, normal user ko sirf `products:read`."
+  },
+  {
+   "heading": "Routes",
+   "body": "Sab ek jagah:",
+   "code": [
+    {
+     "file": "routes/api.php",
+     "lang": "php",
+     "code": "Route::prefix('v1')->name('api.v1.')->group(function () {\n    Route::post('/login', [AuthTokenController::class, 'store'])->middleware('throttle:5,1');\n\n    // Public reads\n    Route::apiResource('products', ProductApiController::class)->only(['index', 'show']);\n\n    Route::middleware('auth:sanctum')->group(function () {\n        Route::post('/logout', [AuthTokenController::class, 'destroy']);\n\n        // Protected writes\n        Route::apiResource('products', ProductApiController::class)\n            ->except(['index', 'show'])\n            ->middleware('abilities:products:write');\n    });\n});\n",
+     "editable": true
+    }
+   ]
+  },
+  {
+   "heading": "Real-world example: Login mein abilities, controller mein policy",
+   "body": "Login par role ke hisaab se abilities, aur controller mein ownership:",
+   "code": [
+    {
+     "file": "AuthTokenController::store()",
+     "lang": "php",
+     "code": "$abilities = $user->role === UserRole::Viewer\n    ? ['products:read']\n    : ['products:read', 'products:write'];\n\nreturn response()->json([\n    'token'     => $user->createToken($data['device_name'], $abilities, now()->addDays(30))->plainTextToken,\n    'abilities' => $abilities,\n]);\n"
+    },
+    {
+     "file": "ProductApiController.php",
+     "lang": "php",
+     "code": "public function store(StoreProductRequest $request)\n{\n    Gate::authorize('create', Product::class);\n\n    $product = $request->user()->products()->create($request->validated());\n\n    return (new ProductResource($product->load('category')))->response()->setStatusCode(201);\n}\n\npublic function update(UpdateProductRequest $request, Product $product)\n{\n    Gate::authorize('update', $product);\n    $product->update($request->validated());\n\n    return new ProductResource($product->load('category'));\n}\n\npublic function destroy(Product $product)\n{\n    Gate::authorize('delete', $product);\n    $product->delete();\n\n    return response()->noContent();\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "Token 30 din ke liye chalta hai aur sirf zaroori abilities ke saath.",
+    "Controller mein `Gate::authorize` Policy se (Module 12): ability ke saath user ke rights bhi check hote hain.",
+    "`$request->user()->products()->create(...)` – owner token ke user se set hota hai, request body se nahi."
+   ]
+  },
+  {
+   "heading": "Tests",
+   "body": "Poore flow ka test:",
+   "code": [
+    {
+     "file": "tests/Feature/SecureProductsApiTest.php",
+     "lang": "php",
+     "code": "use App\\Enums\\UserRole;\nuse App\\Models\\Category;\nuse App\\Models\\Product;\nuse App\\Models\\User;\nuse Illuminate\\Support\\Facades\\Hash;\nuse Laravel\\Sanctum\\Sanctum;\n\npublic function test_login_returns_a_token(): void\n{\n    User::factory()->create(['email' => 'a@example.com', 'password' => Hash::make('secret123')]);\n\n    $this->postJson('/api/v1/login', [\n        'email' => 'a@example.com',\n        'password' => 'secret123',\n        'device_name' => 'test-phone',\n    ])->assertOk()->assertJsonStructure(['token']);\n}\n\npublic function test_wrong_password_is_rejected(): void\n{\n    User::factory()->create(['email' => 'a@example.com']);\n\n    $this->postJson('/api/v1/login', [\n        'email' => 'a@example.com',\n        'password' => 'wrong',\n        'device_name' => 'test-phone',\n    ])->assertUnprocessable();\n}\n\npublic function test_public_can_read_products(): void\n{\n    Product::factory()->count(2)->create();\n\n    $this->getJson('/api/v1/products')->assertOk();\n}\n\npublic function test_guest_cannot_write(): void\n{\n    $this->postJson('/api/v1/products', [])->assertUnauthorized();\n}\n\npublic function test_read_only_token_cannot_write(): void\n{\n    Sanctum::actingAs(User::factory()->create(), ['products:read']);\n\n    $this->postJson('/api/v1/products', [])->assertForbidden();\n}\n\npublic function test_editor_cannot_update_others_product(): void\n{\n    $editor = User::factory()->create(['role' => UserRole::Editor]);\n    Sanctum::actingAs($editor, ['products:write']);\n\n    $product = Product::factory()->create();   // kisi aur ka\n\n    $this->putJson(\"/api/v1/products/{$product->id}\", [\n        'category_id' => $product->category_id,\n        'name' => 'Hack', 'sku' => $product->sku, 'price' => 1, 'stock' => 1,\n    ])->assertForbidden();\n}\n\npublic function test_logout_deletes_the_token(): void\n{\n    $user = User::factory()->create();\n    $token = $user->createToken('phone', ['products:read']);\n\n    $this->withToken($token->plainTextToken)->postJson('/api/v1/logout')->assertNoContent();\n\n    $this->assertDatabaseCount('personal_access_tokens', 0);\n}\n",
+     "editable": true
+    },
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan test --filter=SecureProductsApiTest"
+    }
+   ],
+   "explain": [
+    "`withToken($plain)` real Bearer token ke saath request bhejta hai.",
+    "`Sanctum::actingAs` quick tests ke liye.",
+    "Har layer ke test: login, public read, 401, 403 (ability), 403 (policy), logout.",
+    "Login ke `throttle:5,1` ko tests mein dhyan se: ek test mein 5 se zyada login mat karo."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Secure API: Laravel 11, 12 aur 13",
+  "intro": "Is project ka sab code teeno versions mein same chalta hai.",
+  "items": {
+   "11": "`auth:sanctum`, `abilities`, `createToken`, `Sanctum::actingAs`, `withToken` available hain.",
+   "12": "Same as 11.",
+   "13": "Same as 11."
+  }
+ },
+ "errors": [
+  {
+   "error": "Login test 429 de raha hai",
+   "cause": "`throttle:5,1` limit paar ho gayi (ek hi IP se baar-baar).",
+   "fix": "Ek test mein kam attempts, ya testing mein throttle ko alag limit do."
+  },
+  {
+   "error": "Public read bhi 401 de raha hai",
+   "cause": "Read routes `auth:sanctum` group ke andar rakh diye.",
+   "fix": "`index`/`show` ko group ke bahar rakho."
+  },
+  {
+   "error": "Editor ne doosre ka product update kar diya",
+   "cause": "Controller mein `Gate::authorize` nahi lagaya (sirf ability dekhi).",
+   "fix": "Har write method mein policy check."
+  }
+ ],
+ "debug": {
+  "body": "Tokens aur abilities DB mein dekho, aur tests chalao.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan test --filter=SecureProductsApiTest\nphp artisan db:table personal_access_tokens"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "API ko secure karo:",
+  "tasks": [
+   "Login/logout endpoints aur abilities wale tokens banao",
+   "Products ke reads public, writes `auth:sanctum` + `abilities:products:write`",
+   "Controller mein `Gate::authorize` lagao",
+   "7 tests likho aur `php artisan test` se pass karo"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Is project mein read endpoints kaise hain?",
+   "options": [
+    "Protected",
+    "Public (bina token)",
+    "Sirf admin",
+    "Band"
+   ],
+   "answer": 1,
+   "why": "index/show public hain."
+  },
+  {
+   "q": "Read-only token se POST karne par kya milta hai?",
+   "options": [
+    "200",
+    "401",
+    "403",
+    "404"
+   ],
+   "answer": 2,
+   "why": "Token hai par ability nahi: 403."
+  },
+  {
+   "q": "Token ke saath test request kaise bhejte hain?",
+   "options": [
+    "withToken($plain)",
+    "->token()",
+    "->bearer()",
+    "->auth()"
+   ],
+   "answer": 0,
+   "why": "`->withToken($plainTextToken)`."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Secure API ka design samjhao.",
+   "a": "Login se abilities wala token (expiry ke saath), public reads, writes par `auth:sanctum` + `abilities`, controller mein Policy, aur rate limiting."
+  },
+  {
+   "q": "Ability aur Policy dono kyun?",
+   "a": "Ability token ki limit hai, Policy user ke record par rights. Dono mil kar poori security dete hain."
+  },
+  {
+   "q": "Logout par kya karte ho?",
+   "a": "Current token delete karte ho (`currentAccessToken()->delete()`)."
+  },
+  {
+   "q": "API ke security tests mein kya check karte ho?",
+   "a": "Login (sahi/galat), public read, guest 401, ability na ho to 403, policy fail par 403, logout."
+  },
+  {
+   "q": "Token ki expiry kyun?",
+   "a": "Leak hone par nuksan seemit rakhne ke liye."
+  }
+ ],
+ "summary": [
+  "Login/logout endpoints, token expiry ke saath.",
+  "Reads public, writes `auth:sanctum` + `abilities:products:write`.",
+  "Controller mein `Gate::authorize` (Policy).",
+  "Owner `$request->user()` se, body se nahi.",
+  "Tests: 401, 403 (ability), 403 (policy), logout."
+ ]
+}

@@ -902,7 +902,68 @@
    "title": "REST API Development",
    "level": "advanced",
    "icon": "braces",
-   "lessons": []
+   "lessons": [
+    {
+     "id": "m15-l01",
+     "title": "REST Concepts aur API Routes (install:api)",
+     "minutes": 35,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m15-l02",
+     "title": "API Resources: Models ko JSON mein badalna",
+     "minutes": 45,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m15-l03",
+     "title": "CRUD Endpoints banana: Controller, Form Requests aur Status Codes",
+     "minutes": 45,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m15-l04",
+     "title": "API Errors aur Exception Handling (JSON)",
+     "minutes": 40,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m15-l05",
+     "title": "Filtering, Sorting, Versioning aur Rate Limiting",
+     "minutes": 45,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m15-l06",
+     "title": "Mini Project: Products API aur Tests",
+     "minutes": 50,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    }
+   ]
   },
   {
    "id": "m16",
@@ -910,7 +971,68 @@
    "title": "Laravel Sanctum and Passport",
    "level": "advanced",
    "icon": "shield-check",
-   "lessons": []
+   "lessons": [
+    {
+     "id": "m16-l01",
+     "title": "API Authentication Concepts: Sessions, Tokens aur OAuth2",
+     "minutes": 30,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m16-l02",
+     "title": "Sanctum API Tokens: Login, Logout aur Revoke",
+     "minutes": 50,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m16-l03",
+     "title": "Token Abilities aur Products API ko Protect karna",
+     "minutes": 45,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m16-l04",
+     "title": "Sanctum SPA Authentication (Cookie wala)",
+     "minutes": 40,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m16-l05",
+     "title": "Laravel Passport: OAuth2 ka Overview",
+     "minutes": 40,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m16-l06",
+     "title": "Mini Project: Secure Products API (Sanctum)",
+     "minutes": 50,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    }
+   ]
   },
   {
    "id": "m17",
@@ -918,7 +1040,68 @@
    "title": "Events, Listeners and Queues",
    "level": "advanced",
    "icon": "lightning-charge",
-   "lessons": []
+   "lessons": [
+    {
+     "id": "m17-l01",
+     "title": "Events aur Listeners: Kaam ko Alag Karna",
+     "minutes": 45,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m17-l02",
+     "title": "Queues: Jobs banana aur Dispatch karna",
+     "minutes": 45,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m17-l03",
+     "title": "Queue Workers chalana: queue:work, Supervisor aur Restart",
+     "minutes": 40,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m17-l04",
+     "title": "Retries, Failed Jobs aur Job Attributes",
+     "minutes": 50,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m17-l05",
+     "title": "Job Chains, Batches aur Queue Routing",
+     "minutes": 45,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m17-l06",
+     "title": "Scheduler aur Mini Project: Order Placed Flow",
+     "minutes": 50,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    }
+   ]
   },
   {
    "id": "m18",

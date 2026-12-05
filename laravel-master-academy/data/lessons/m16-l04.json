@@ -1,0 +1,194 @@
+{
+ "id": "m16-l04",
+ "title": "Sanctum SPA Authentication (Cookie wala)",
+ "minutes": 40,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "SPA ke liye cookie-based auth ka flow samajhna",
+  "Stateful domains aur `statefulApi()` set karna",
+  "CORS aur session domain ka basic setup jaanna",
+  "`/sanctum/csrf-cookie` aur login flow samajhna",
+  "Kab SPA mode, kab tokens, yeh jaanna"
+ ],
+ "prerequisites": [
+  "Sanctum Token Abilities (m16-l03)",
+  "Sessions aur CSRF (Module 11, 13)"
+ ],
+ "sections": [
+  {
+   "heading": "SPA mode kyun?",
+   "body": "Agar tumhara React/Vue frontend aur Laravel API ek hi top-level domain ke andar hain (jaise `app.example.com` aur `api.example.com`), to token ki jagah **session cookie** use karo. Sanctum Laravel ka apna session authentication use karta hai, to CSRF protection milti hai aur browser mein token chori (XSS se) ka risk nahi rehta.",
+   "callout": {
+    "kind": "tip",
+    "text": "Rule: apna SPA = cookie (session). Mobile app / third-party = token."
+   }
+  },
+  {
+   "heading": "Setup (backend)",
+   "body": "Teen cheezein: stateful domains, middleware aur CORS.",
+   "code": [
+    {
+     "file": ".env",
+     "lang": "ini",
+     "code": "SANCTUM_STATEFUL_DOMAINS=localhost:3000,app.example.com\nSESSION_DOMAIN=localhost\nAPP_URL=http://localhost:8000\nSESSION_DRIVER=database"
+    },
+    {
+     "file": "bootstrap/app.php",
+     "lang": "php",
+     "code": "->withMiddleware(function (Middleware $middleware) {\n    $middleware->statefulApi();\n})\n"
+    },
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan config:publish cors"
+    },
+    {
+     "file": "config/cors.php",
+     "lang": "php",
+     "code": "return [\n    'paths' => ['api/*', 'login', 'logout', 'sanctum/csrf-cookie'],\n    'allowed_origins' => ['http://localhost:3000'],\n    'allowed_methods' => ['*'],\n    'allowed_headers' => ['*'],\n    'supports_credentials' => true,\n];\n"
+    }
+   ],
+   "explain": [
+    "`SANCTUM_STATEFUL_DOMAINS` (config `stateful`) – jin domains ke liye session cookie wala auth chalega.",
+    "`statefulApi()` – API requests ke liye session/CSRF middleware chalu karta hai (Sanctum ka stateful middleware).",
+    "`supports_credentials => true` – cookies ke saath cross-origin requests allow.",
+    "Local par SPA `localhost:3000` par aur API `localhost:8000` par hota hai. Production mein dono ek parent domain ke andar rakho."
+   ]
+  },
+  {
+   "heading": "Real-world example: Login ka flow",
+   "body": "SPA ko pehle CSRF cookie leni padti hai, phir login, phir protected API.",
+   "code": [
+    {
+     "file": "JavaScript (axios)",
+     "lang": "js",
+     "code": "import axios from 'axios';\n\naxios.defaults.baseURL = 'http://localhost:8000';\naxios.defaults.withCredentials = true;     // cookies bhejo\naxios.defaults.withXSRFToken = true;       // XSRF token header apne aap\n\nasync function login(email, password) {\n  await axios.get('/sanctum/csrf-cookie'); // 1. CSRF cookie lo\n  await axios.post('/login', { email, password }); // 2. login (session ban gaya)\n  const { data } = await axios.get('/api/user');   // 3. protected API\n  return data;\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "1) `GET /sanctum/csrf-cookie` `XSRF-TOKEN` cookie set karta hai.",
+    "2) `POST /login` – login route (starter kit/Fortify ya apna manual route, Module 11).",
+    "3) Ab `/api/user` (`auth:sanctum`) session cookie se user pehchaanta hai.",
+    "`withCredentials` ke bina browser cookies nahi bhejta. Axios ke naye versions mein `withXSRFToken` option hota hai."
+   ]
+  },
+  {
+   "heading": "Aam dikkatein",
+   "body": "SPA auth ki zyada tar problems config ki hoti hain:\n\n- Frontend aur backend ke domain/port stateful list mein nahi.\n- `SESSION_DOMAIN` ya `APP_URL` galat.\n- CORS mein `supports_credentials` false ya origin galat.\n- Frontend `withCredentials` nahi bhej raha.\n- HTTPS aur secure cookies production mein.\n\nDebug karte waqt browser DevTools ka Network aur Application (Cookies) tab dekho."
+  }
+ ],
+ "versionDiff": {
+  "heading": "SPA auth: Laravel 11, 12 aur 13",
+  "intro": "Sanctum SPA authentication ka flow teeno versions mein same hai. Laravel 11+ mein CORS aur middleware setup `bootstrap/app.php`/`config:publish` se.",
+  "items": {
+   "11": "`$middleware->statefulApi()` aur `config:publish cors`. Stateful domains `config/sanctum.php` ya `SANCTUM_STATEFUL_DOMAINS`.",
+   "12": "Same as 11.",
+   "13": "Same as 11. Starter kits (Livewire/React/Vue) apna frontend khud sambhalte hain."
+  }
+ },
+ "errors": [
+  {
+   "error": "419 CSRF token mismatch (SPA login par)",
+   "cause": "Pehle `/sanctum/csrf-cookie` nahi li, ya `withCredentials`/XSRF header nahi ja raha.",
+   "fix": "Login se pehle csrf-cookie lo aur axios mein `withCredentials = true`."
+  },
+  {
+   "error": "401 Unauthenticated (login ke baad bhi)",
+   "cause": "Domain stateful list mein nahi ya `SESSION_DOMAIN` galat, to session cookie nahi ja rahi.",
+   "fix": "`SANCTUM_STATEFUL_DOMAINS` aur `SESSION_DOMAIN` apne asli frontend domain/port ke hisaab se set karo."
+  },
+  {
+   "error": "CORS error browser console mein",
+   "cause": "`allowed_origins` ya `supports_credentials` galat.",
+   "fix": "`config/cors.php` mein origin aur `supports_credentials => true`."
+  }
+ ],
+ "debug": {
+  "body": "Browser DevTools: Network tab mein response headers (`Set-Cookie`) aur Application tab mein cookies dekho.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan config:clear\nphp artisan route:list --path=sanctum"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "SPA flow samjho:",
+  "tasks": [
+   "`.env` mein `SANCTUM_STATEFUL_DOMAINS` aur `SESSION_DOMAIN` set karo",
+   "`statefulApi()` lagao aur `config:publish cors` se `supports_credentials` true karo",
+   "Chhote JS page se csrf-cookie, login aur `/api/user` ka flow try karo",
+   "DevTools mein `XSRF-TOKEN` aur session cookie dekho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Apne SPA ke liye kya chunna chahiye?",
+   "options": [
+    "API token localStorage mein",
+    "Sanctum cookie (SPA) authentication",
+    "Passport",
+    "Basic auth"
+   ],
+   "answer": 1,
+   "why": "Docs ke hisaab se SPA ke liye cookie-based session auth."
+  },
+  {
+   "q": "Login se pehle SPA ko kya call karna padta hai?",
+   "options": [
+    "/api/user",
+    "`/sanctum/csrf-cookie`",
+    "/logout",
+    "/oauth/token"
+   ],
+   "answer": 1,
+   "why": "CSRF cookie set karne ke liye."
+  },
+  {
+   "q": "`withCredentials` kya karta hai?",
+   "options": [
+    "Password bhejta hai",
+    "Cross-origin requests ke saath cookies bhejta hai",
+    "Cache karta hai",
+    "Compress karta hai"
+   ],
+   "answer": 1,
+   "why": "Browser ko cookies bhejne deta hai."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Sanctum SPA authentication kaise kaam karti hai?",
+   "a": "Laravel ki session cookie se: pehle csrf-cookie, phir login, phir `auth:sanctum` routes session se user pehchaante hain."
+  },
+  {
+   "q": "Stateful domains kya hain?",
+   "a": "Config jo batata hai kin frontend domains ke liye session cookie authentication chalega."
+  },
+  {
+   "q": "SPA mein token ki jagah cookie kyun?",
+   "a": "CSRF protection milti hai aur token ko JavaScript se chori hone ka risk nahi (XSS)."
+  },
+  {
+   "q": "CORS mein `supports_credentials` kyun?",
+   "a": "Taaki cross-origin requests ke saath cookies bheji ja sakein."
+  },
+  {
+   "q": "Kab SPA mode nahi chalega?",
+   "a": "Jab frontend alag top-level domain par ho ya mobile app ho. Tab token mode."
+  }
+ ],
+ "summary": [
+  "Apna SPA = Sanctum cookie auth (session), token nahi.",
+  "`SANCTUM_STATEFUL_DOMAINS`, `statefulApi()`, CORS `supports_credentials`.",
+  "Flow: csrf-cookie -> login -> `auth:sanctum` API.",
+  "Axios: `withCredentials` aur XSRF header.",
+  "Mobile/third-party ke liye token mode."
+ ]
+}

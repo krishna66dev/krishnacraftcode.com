@@ -1,0 +1,222 @@
+{
+ "id": "m17-l01",
+ "title": "Events aur Listeners: Kaam ko Alag Karna",
+ "minutes": 45,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Event aur listener ka idea samajhna",
+  "`make:event` aur `make:listener` se classes banana",
+  "Event dispatch karna (`OrderPlaced::dispatch()`)",
+  "Event discovery aur manual `Event::listen` jaanna",
+  "Listener ko queue par bhejna (`ShouldQueue`) aur `Event::fake()` se test karna"
+ ],
+ "prerequisites": [
+  "Eloquent Observers (m07-l06)",
+  "Service Providers (m03-l04)"
+ ],
+ "sections": [
+  {
+   "heading": "Event kya hai?",
+   "body": "Maan lo order place hone par 5 kaam karne hain: confirmation email, stock kam karna, invoice banana, admin ko notification, analytics. Sab kuch `OrderController::store()` mein likhoge to controller bhari aur tight-coupled ho jaayega. Laravel ka **Event system** isse aasan banata hai: ek jagah sirf bolo *'order place ho gaya'* (**event**), aur alag-alag classes (**listeners**) apna-apna kaam kar lengi.",
+   "callout": {
+    "kind": "tip",
+    "text": "Event = 'kuch ho gaya' ka elaan. Listener = us elaan par kiya jaane wala kaam. Elaan karne wale ko pata hi nahi hota ki kaun-kaun sun raha hai."
+   }
+  },
+  {
+   "heading": "Real-world example: OrderPlaced",
+   "body": "Event ek simple class hai jo us waqt ka data (order) leke chalti hai. Listener mein `handle()` method hota hai.",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan make:event OrderPlaced\nphp artisan make:listener SendOrderConfirmation --event=OrderPlaced\nphp artisan make:listener UpdateInventory --event=OrderPlaced"
+    },
+    {
+     "file": "app/Events/OrderPlaced.php",
+     "lang": "php",
+     "code": "<?php\n\nnamespace App\\Events;\n\nuse App\\Models\\Order;\nuse Illuminate\\Foundation\\Events\\Dispatchable;\nuse Illuminate\\Queue\\SerializesModels;\n\nclass OrderPlaced\n{\n    use Dispatchable, SerializesModels;\n\n    public function __construct(public Order $order) {}\n}\n",
+     "editable": true
+    },
+    {
+     "file": "app/Listeners/SendOrderConfirmation.php",
+     "lang": "php",
+     "code": "<?php\n\nnamespace App\\Listeners;\n\nuse App\\Events\\OrderPlaced;\n\nclass SendOrderConfirmation\n{\n    public function handle(OrderPlaced $event): void\n    {\n        // Asli email Module 18 (Mail) mein bhejenge. Abhi log:\n        logger(\"Order #{$event->order->id} ki confirmation bhejni hai.\");\n    }\n}\n",
+     "editable": true
+    },
+    {
+     "file": "controller mein dispatch",
+     "lang": "php",
+     "code": "use App\\Events\\OrderPlaced;\n\npublic function store(StoreOrderRequest $request)\n{\n    $order = $request->user()->orders()->create($request->validated());\n\n    OrderPlaced::dispatch($order);   // ya: event(new OrderPlaced($order));\n\n    return redirect()->route('orders.show', $order);\n}\n"
+    }
+   ],
+   "explain": [
+    "`Dispatchable` trait se `OrderPlaced::dispatch($order)` likh sakte ho.",
+    "`SerializesModels` – event ko queue par bhejte waqt Eloquent model ko sirf id ke roop mein save karta hai aur wapas load kar leta hai.",
+    "Listener ka `handle()` event ko argument mein leta hai. Type-hint (`OrderPlaced`) bahut important hai (neeche discovery mein).",
+    "Ek event ke kai listeners ho sakte hain, aur ek listener doosre ko nahi jaanta."
+   ]
+  },
+  {
+   "heading": "Listener kaise judta hai? (Event discovery)",
+   "body": "Laravel 11+ mein **event discovery** default hota hai: `app/Listeners` mein jis listener ke `handle()` ya `__invoke()` ka argument kisi event class ka type-hint ho, Laravel use us event ke saath apne aap jod deta hai. Alag se kuch register karna nahi padta. Manual register ke liye:",
+   "code": [
+    {
+     "file": "app/Providers/AppServiceProvider.php (optional, manual)",
+     "lang": "php",
+     "code": "use App\\Events\\OrderPlaced;\nuse App\\Listeners\\SendOrderConfirmation;\nuse Illuminate\\Support\\Facades\\Event;\n\npublic function boot(): void\n{\n    Event::listen(OrderPlaced::class, SendOrderConfirmation::class);\n}\n"
+    },
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan event:list"
+    }
+   ],
+   "explain": [
+    "`event:list` dikhata hai kaunsa event kin listeners se juda hai. Agar listener nahi dikh raha to discovery ya type-hint check karo.",
+    "Manual aur discovered dono saath use mat karo, warna listener do baar chal sakta hai."
+   ]
+  },
+  {
+   "heading": "Listener ko queue par bhejna",
+   "body": "Email bhejna ya PDF banana dheema kaam hai. Listener par `ShouldQueue` lagao to wo user ke response ke baad background mein chalega (queue agle lesson mein).",
+   "code": [
+    {
+     "file": "app/Listeners/SendOrderConfirmation.php",
+     "lang": "php",
+     "code": "use Illuminate\\Contracts\\Queue\\ShouldQueue;\nuse Illuminate\\Queue\\InteractsWithQueue;\nuse Throwable;\n\nclass SendOrderConfirmation implements ShouldQueue\n{\n    use InteractsWithQueue;\n\n    public function handle(OrderPlaced $event): void\n    {\n        // dheema kaam\n    }\n\n    public function failed(OrderPlaced $event, Throwable $exception): void\n    {\n        logger(\"Confirmation fail: {$exception->getMessage()}\");\n    }\n}\n",
+     "editable": true
+    }
+   ],
+   "callout": {
+    "kind": "tip",
+    "text": "Agar event transaction ke andar dispatch ho raha ho, to queued listener transaction commit hone se pehle chal sakta hai aur data nahi milega. Aise mein `ShouldHandleEventsAfterCommit` interface lagao (docs mein dekho)."
+   }
+  },
+  {
+   "heading": "Event ko test karna",
+   "body": "Test mein asli listeners chalane ki jagah `Event::fake()`:",
+   "code": [
+    {
+     "file": "tests/Feature/OrderEventTest.php",
+     "lang": "php",
+     "code": "use App\\Events\\OrderPlaced;\nuse Illuminate\\Support\\Facades\\Event;\n\npublic function test_order_placed_event_is_dispatched(): void\n{\n    Event::fake([OrderPlaced::class]);\n\n    // ... order place karne ka code (POST /orders)\n\n    Event::assertDispatched(OrderPlaced::class);\n}\n",
+     "editable": true
+    }
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Events: Laravel 11, 12 aur 13",
+  "intro": "Events, listeners aur `Event::fake()` teeno versions mein same hain. Event discovery Laravel 11 se default hai.",
+  "items": {
+   "11": "Event discovery default: `app/Listeners` ke handlers type-hint se judte hain. `EventServiceProvider` ki zarurat nahi.",
+   "12": "Same as 11.",
+   "13": "Same as 11. PHP attributes ki wajah se event/listener ke core API mein badlaav nahi."
+  }
+ },
+ "errors": [
+  {
+   "error": "Listener chal hi nahi raha",
+   "cause": "Type-hint galat hai ya listener `app/Listeners` mein nahi, ya queue worker band hai (queued listener).",
+   "fix": "`php artisan event:list` dekho, `handle(OrderPlaced $event)` type-hint check karo, aur queued ho to `queue:work` chalao."
+  },
+  {
+   "error": "Listener do baar chal raha hai",
+   "cause": "Discovery aur manual `Event::listen` dono lagaye.",
+   "fix": "Sirf ek tareeka rakho."
+  },
+  {
+   "error": "Queued listener mein `Model not found`",
+   "cause": "Event dispatch ke baad model delete ho gaya (ya transaction commit nahi hua).",
+   "fix": "Commit ke baad dispatch karo / `ShouldHandleEventsAfterCommit`, aur model missing case handle karo."
+  }
+ ],
+ "debug": {
+  "body": "Events aur listeners ki mapping dekhne ke liye `event:list`. Listener mein `logger()` lagao.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan event:list\ntail -f storage/logs/laravel.log"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Events banao:",
+  "tasks": [
+   "`OrderPlaced` event aur do listeners (`SendOrderConfirmation`, `UpdateInventory`) banao",
+   "Controller mein `OrderPlaced::dispatch($order)` lagao aur log dekho",
+   "`event:list` se mapping verify karo",
+   "`Event::fake()` ke saath ek test likho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Event aur listener ka fayda?",
+   "options": [
+    "Database tez hota hai",
+    "Kaam alag-alag classes mein baant kar loosely coupled rakhna",
+    "Routes badalna",
+    "Cache"
+   ],
+   "answer": 1,
+   "why": "Dispatch karne wale ko listeners ke baare mein pata hi nahi hota."
+  },
+  {
+   "q": "Laravel 11+ mein listener ko event se kaise jodte hain?",
+   "options": [
+    "Zaroori `EventServiceProvider`",
+    "Event discovery: `handle()` ka type-hint",
+    "`.env` mein",
+    "Route se"
+   ],
+   "answer": 1,
+   "why": "`app/Listeners` mein type-hint se discovery."
+  },
+  {
+   "q": "Listener ko background mein chalane ke liye?",
+   "options": [
+    "`ShouldQueue` implement karo",
+    "`async` keyword",
+    "Cron",
+    "`dd()`"
+   ],
+   "answer": 0,
+   "why": "`implements ShouldQueue`."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Laravel mein event aur listener kya hote hain?",
+   "a": "Event ek ghatna ka object hai. Listener us par kiya jaane wala kaam, `handle()` method ke saath."
+  },
+  {
+   "q": "Event discovery kya hai?",
+   "a": "Laravel 11+ mein listeners ko `handle()`/`__invoke()` ke event type-hint se apne aap register karta hai."
+  },
+  {
+   "q": "Listener ko queue par kaise bhejte hain?",
+   "a": "`implements ShouldQueue`, aur worker `queue:work` chalana padta hai."
+  },
+  {
+   "q": "Event aur Observer mein farak?",
+   "a": "Observer model ke lifecycle events ke liye hai. Custom events kisi bhi business ghatna (OrderPlaced) ke liye."
+  },
+  {
+   "q": "Events ko test kaise karte hain?",
+   "a": "`Event::fake()` aur `Event::assertDispatched()`."
+  }
+ ],
+ "summary": [
+  "Event = ghatna, listener = us par kaam.",
+  "`make:event`, `make:listener --event=...`, `Event::dispatch()`.",
+  "Laravel 11+ mein discovery default, `event:list` se check.",
+  "`ShouldQueue` se listener background mein.",
+  "`Event::fake()` se test."
+ ]
+}

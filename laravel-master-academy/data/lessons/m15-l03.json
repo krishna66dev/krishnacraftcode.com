@@ -1,0 +1,187 @@
+{
+ "id": "m15-l03",
+ "title": "CRUD Endpoints banana: Controller, Form Requests aur Status Codes",
+ "minutes": 45,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "`ProductApiController` ke 5 methods likhna",
+  "Sahi status code (201, 204) dena",
+  "Form Request se API validation karna",
+  "Eager loading aur route model binding API mein lagana",
+  "API aur web controller ka farak jaanna"
+ ],
+ "prerequisites": [
+  "API Resources (m15-l02)",
+  "Form Requests (m10-l02)"
+ ],
+ "sections": [
+  {
+   "heading": "Controller ka dhancha",
+   "body": "Web CRUD mein view return hota tha, API mein **resource** (JSON). Baaki sab (validation, binding, Eloquent) waisa hi hai.",
+   "code": [
+    {
+     "file": "app/Http/Controllers/Api/ProductApiController.php",
+     "lang": "php",
+     "code": "<?php\n\nnamespace App\\Http\\Controllers\\Api;\n\nuse App\\Http\\Controllers\\Controller;\nuse App\\Http\\Requests\\StoreProductRequest;\nuse App\\Http\\Requests\\UpdateProductRequest;\nuse App\\Http\\Resources\\ProductResource;\nuse App\\Models\\Product;\nuse Illuminate\\Http\\Request;\n\nclass ProductApiController extends Controller\n{\n    public function index(Request $request)\n    {\n        $products = Product::with('category')\n            ->orderBy('id')\n            ->paginate(min($request->integer('per_page', 15), 100));\n\n        return ProductResource::collection($products);\n    }\n\n    public function store(StoreProductRequest $request)\n    {\n        $product = Product::create($request->validated());\n\n        return (new ProductResource($product->load('category')))\n            ->response()\n            ->setStatusCode(201);\n    }\n\n    public function show(Product $product)\n    {\n        return new ProductResource($product->load('category'));\n    }\n\n    public function update(UpdateProductRequest $request, Product $product)\n    {\n        $product->update($request->validated());\n\n        return new ProductResource($product->load('category'));\n    }\n\n    public function destroy(Product $product)\n    {\n        $product->delete();\n\n        return response()->noContent();   // 204\n    }\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`min($request->integer('per_page', 15), 100)` – client `per_page` de sakta hai par 100 se zyada nahi (server ko bachana zaroori).",
+    "`store` mein `201 Created`, `destroy` mein `204 No Content`.",
+    "`Product $product` route model binding: na mile to apne aap 404 (JSON mein, `Accept` header ke saath).",
+    "Validation Module 10 ke Form Requests se. Fail par 422 JSON aata hai."
+   ]
+  },
+  {
+   "heading": "Real-world example: Form Request ko API ke liye",
+   "body": "Web wala `StoreProductRequest` API par bhi chalta hai. Fail hone par redirect ki jagah 422 JSON milta hai (kyunki request JSON expect karti hai).",
+   "code": [
+    {
+     "file": "app/Http/Requests/StoreProductRequest.php",
+     "lang": "php",
+     "code": "public function authorize(): bool\n{\n    return true;   // Authentication/permissions Module 16 mein jodenge\n}\n\npublic function rules(): array\n{\n    return [\n        'category_id' => ['required', 'exists:categories,id'],\n        'name'        => ['required', 'string', 'max:150'],\n        'sku'         => ['required', 'string', 'max:50', 'unique:products,sku'],\n        'price'       => ['required', 'numeric', 'min:0'],\n        'stock'       => ['required', 'integer', 'min:0'],\n        'is_active'   => ['boolean'],\n    ];\n}\n",
+     "editable": true
+    },
+    {
+     "file": "curl se try karo",
+     "lang": "bash",
+     "code": "curl -i -X POST http://localhost:8000/api/v1/products \\\n  -H \"Accept: application/json\" -H \"Content-Type: application/json\" \\\n  -d '{\"category_id\":1,\"name\":\"Wireless Mouse\",\"sku\":\"M-1\",\"price\":799,\"stock\":10}'\n"
+    }
+   ],
+   "explain": [
+    "JSON body bhejne par `Content-Type: application/json` aur `Accept: application/json` dono header do.",
+    "`is_active` JSON mein `true`/`false` aata hai, to API mein `boolean` rule seedha kaam karta hai.",
+    "Abhi `authorize()` `true` hai, matlab koi bhi create kar sakta hai. Module 16 mein tokens se protect karenge."
+   ],
+   "callout": {
+    "kind": "warn",
+    "text": "Production mein bina authentication ke write endpoints (POST/PUT/DELETE) kabhi khule mat chhodo. Isi liye agla module Sanctum par hai."
+   }
+  },
+  {
+   "heading": "Status codes ka summary (controller ke hisaab se)",
+   "body": "Endpoint kya return karta hai:",
+   "code": [
+    {
+     "file": "table",
+     "lang": "text",
+     "code": "GET    /products        -> 200 + data (paginated)\nPOST   /products        -> 201 + naya resource  (422 agar validation fail)\nGET    /products/{id}   -> 200 + resource       (404 agar nahi mila)\nPUT    /products/{id}   -> 200 + updated        (422 / 404)\nDELETE /products/{id}   -> 204 (body nahi)      (404)\n"
+    }
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "API controllers: Laravel 11, 12 aur 13",
+  "intro": "API controllers, `noContent()` aur `setStatusCode()` teeno versions mein same hain.",
+  "items": {
+   "11": "`Product::create($request->validated())`, `response()->noContent()`.",
+   "12": "Same as 11.",
+   "13": "Same as 11. 13 ke docs mein `toResource()` shortcut bhi hai (lesson 02)."
+  }
+ },
+ "errors": [
+  {
+   "error": "422 ki jagah HTML/redirect aa raha hai (validation fail par)",
+   "cause": "Request mein `Accept: application/json` header nahi.",
+   "fix": "Header bhejo (`Accept: application/json`)."
+  },
+  {
+   "error": "201 ki jagah 200 aa raha hai",
+   "cause": "Resource seedha return kiya, status code set nahi kiya.",
+   "fix": "`(new ProductResource($p))->response()->setStatusCode(201)`."
+  },
+  {
+   "error": "Add [x] to fillable property to allow mass assignment",
+   "cause": "Model ke `$fillable` mein field nahi.",
+   "fix": "`$fillable` mein sab API fields jodo."
+  }
+ ],
+ "debug": {
+  "body": "API ko curl/Postman se hit karo aur status code dekho (`-i`).",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "curl -i -H \"Accept: application/json\" http://localhost:8000/api/v1/products/9999\n# 404 + JSON\ncurl -i -X DELETE -H \"Accept: application/json\" http://localhost:8000/api/v1/products/1\n# 204\n"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "5 endpoints banao:",
+  "tasks": [
+   "`ProductApiController` ke 5 methods likho aur `apiResource` route lagao",
+   "`store` par 201 aur `destroy` par 204 return karo",
+   "`per_page` ko 100 par cap karo",
+   "curl se sab 5 endpoints test karo aur status codes note karo"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "`destroy` par kya return karte hain?",
+   "options": [
+    "200 + data",
+    "`response()->noContent()` (204)",
+    "404",
+    "201"
+   ],
+   "answer": 1,
+   "why": "Delete ke baad 204 No Content."
+  },
+  {
+   "q": "`store` par kaunsa status code?",
+   "options": [
+    "200",
+    "201 Created",
+    "204",
+    "302"
+   ],
+   "answer": 1,
+   "why": "Naya resource bana to 201."
+  },
+  {
+   "q": "`per_page` ko cap kyun karte hain?",
+   "options": [
+    "Style",
+    "Client bahut bada number dekar server par load na daal sake",
+    "Zaroori nahi",
+    "Cache"
+   ],
+   "answer": 1,
+   "why": "Server ko overload se bachane ke liye."
+  }
+ ],
+ "interview": [
+  {
+   "q": "API controller aur web controller mein kya farak?",
+   "a": "API controller resource/JSON return karta hai (HTML view nahi), aur status codes pe dhyan deta hai."
+  },
+  {
+   "q": "API mein validation fail par kya hota hai?",
+   "a": "422 aur JSON `errors` (agar request JSON expect karti ho)."
+  },
+  {
+   "q": "Delete endpoint kya return kare?",
+   "a": "204 No Content (body ke bina)."
+  },
+  {
+   "q": "`per_page` client ko dene mein kya khatra hai?",
+   "a": "Client bahut bada number de sakta hai, isliye cap lagao."
+  },
+  {
+   "q": "Bina authentication ke write endpoints kyun khatarnak hain?",
+   "a": "Koi bhi data bana/badal/delete kar sakta hai. Authentication aur authorization zaroori."
+  }
+ ],
+ "summary": [
+  "API controller: resource return, sahi status codes (201, 204).",
+  "`apiResource` 5 methods: index, store, show, update, destroy.",
+  "Form Requests API par bhi chalte hain, fail par 422 JSON.",
+  "`per_page` cap karo, `with()` se eager load.",
+  "Write endpoints ko authentication chahiye (Module 16)."
+ ]
+}
