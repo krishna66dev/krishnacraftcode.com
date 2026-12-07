@@ -1,0 +1,214 @@
+{
+ "id": "m18-l03",
+ "title": "Markdown Mailables aur Attachments",
+ "minutes": 45,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "`make:mail --markdown` se markdown mailable banana",
+  "Markdown components (`x-mail::message`, `button`, `panel`, `table`) use karna",
+  "Templates ko customize/publish karna",
+  "Attachments (path, storage, raw data) lagana",
+  "Inline image dalna"
+ ],
+ "prerequisites": [
+  "Mailables (m18-l02)",
+  "File Storage (Module 14)"
+ ],
+ "sections": [
+  {
+   "heading": "Markdown mailable kyun?",
+   "body": "HTML email likhna mushkil hota hai (alag-alag email clients mein alag dikhta hai). Markdown mailable mein tum Markdown aur kuch ready components likhte ho, aur Laravel responsive HTML aur plain-text dono version bana deta hai. Docs ke hisaab se isme mail notifications ke pre-built templates aur components ka fayda milta hai.",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan make:mail OrderShipped --markdown=mail.orders.shipped"
+    }
+   ]
+  },
+  {
+   "heading": "Real-world example: OrderShipped (markdown)",
+   "body": "Mailable ke `content()` mein `view` ki jagah `markdown` parameter:",
+   "code": [
+    {
+     "file": "app/Mail/OrderShipped.php",
+     "lang": "php",
+     "code": "public function content(): Content\n{\n    return new Content(\n        markdown: 'mail.orders.shipped',\n        with: [\n            'url' => route('orders.show', $this->order),\n        ],\n    );\n}\n",
+     "editable": true
+    },
+    {
+     "file": "resources/views/mail/orders/shipped.blade.php",
+     "lang": "html",
+     "code": "<x-mail::message>\n# Order bhej diya gaya\n\nNamaste {{ $order->user->name }}, tumhara order **#{{ $order->id }}** ship ho gaya hai.\n\n<x-mail::button :url=\"$url\">\nOrder dekho\n</x-mail::button>\n\n<x-mail::panel>\nDelivery 3 se 5 din mein hogi.\n</x-mail::panel>\n\n<x-mail::table>\n| Item | Qty | Price |\n| :--- | :-: | ----: |\n| Wireless Mouse | 1 | Rs. 799 |\n</x-mail::table>\n\nShukriya,<br>\n{{ config('app.name') }}\n</x-mail::message>\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`x-mail::message` poora email ka wrapper hai (header, footer, style).",
+    "`x-mail::button :url=\"...\"` – call-to-action button. `x-mail::panel` – highlighted box. `x-mail::table` – Markdown table.",
+    "`with: [...]` extra data view ko, aur public properties bhi milti hain.",
+    "Markdown mein line ki shuruaat mein indentation (spaces) mat do, nahi to wo code block ban jaata hai."
+   ],
+   "callout": {
+    "kind": "warn",
+    "text": "Markdown template ke andar HTML ya extra indentation se formatting toot sakti hai. Template ko saaf aur bina indent ke likho."
+   }
+  },
+  {
+   "heading": "Templates customize karna",
+   "body": "Markdown email ke components aur CSS theme apne brand ke hisaab se badalne ke liye unhe publish karo:",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan vendor:publish --tag=laravel-mail"
+    },
+    {
+     "file": "kya milta hai",
+     "lang": "text",
+     "code": "resources/views/vendor/mail/html/    (components aur layout)\nresources/views/vendor/mail/text/    (plain-text versions)\nresources/views/vendor/mail/html/themes/default.css   (theme CSS)\n"
+    }
+   ],
+   "explain": [
+    "Publish ke baad `resources/views/vendor/mail` mein apne hisaab se logo, colors aur footer badal sakte ho.",
+    "Naya theme banake `config/mail.php` ke `markdown.theme` mein naam do (apne version ke config mein dekho)."
+   ]
+  },
+  {
+   "heading": "Attachments",
+   "body": "Attachments `attachments()` method ke array mein `Attachment` objects se jodte ho (docs ke hisaab se). File path se, storage disk se, ya raw data se.",
+   "code": [
+    {
+     "file": "app/Mail/InvoiceMail.php",
+     "lang": "php",
+     "code": "use Illuminate\\Mail\\Mailables\\Attachment;\n\npublic function attachments(): array\n{\n    return [\n        // Storage disk se (private local disk bhi)\n        Attachment::fromStorageDisk('local', \"invoices/{$this->order->id}.pdf\")\n            ->as(\"invoice-{$this->order->id}.pdf\")\n            ->withMime('application/pdf'),\n\n        // Server path se\n        // Attachment::fromPath(storage_path('app/private/terms.pdf')),\n\n        // Raw data se (jaise abhi generate hua PDF)\n        // Attachment::fromData(fn () => $pdfBytes, 'invoice.pdf')->withMime('application/pdf'),\n    ];\n}\n",
+     "editable": true
+    },
+    {
+     "file": "inline image (view mein)",
+     "lang": "html",
+     "code": "<img src=\"{{ $message->embed(public_path('images/logo.png')) }}\" alt=\"Logo\" width=\"120\">\n"
+    }
+   ],
+   "explain": [
+    "`as('naam.pdf')` user ko dikhne wala naam, `withMime(...)` type.",
+    "`MAIL_MAILER=log` mein attachment base64 ke saath raw email mein dikhta hai (testing ke liye).",
+    "Bahut badi files attach mat karo (email size limits). Badi file ho to download link do.",
+    "`$message->embed(path)` image ko email ke andar jod deta hai (inline)."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Markdown aur attachments: Laravel 11, 12 aur 13",
+  "intro": "`make:mail --markdown`, `Content(markdown: ...)` aur `Attachment` objects teeno versions mein same hain.",
+  "items": {
+   "11": "`x-mail::` components, `vendor:publish --tag=laravel-mail`, `Attachment::fromPath/fromStorageDisk/fromData`.",
+   "12": "Same as 11.",
+   "13": "Same as 11. 13 docs mein markdown mailables aur attachments ka same flow."
+  }
+ },
+ "errors": [
+  {
+   "error": "Markdown email plain code block jaisa dikh raha hai",
+   "cause": "Template mein line ki shuruaat mein spaces/tabs (indentation).",
+   "fix": "Indentation hata do."
+  },
+  {
+   "error": "Attachment file not found",
+   "cause": "Path ya disk galat.",
+   "fix": "`Storage::disk('local')->exists($path)` check karo, aur `fromStorageDisk` mein sahi disk do."
+  },
+  {
+   "error": "View [mail.orders.shipped] not found",
+   "cause": "Markdown view ka naam/path galat.",
+   "fix": "`resources/views/mail/orders/shipped.blade.php` banao."
+  }
+ ],
+ "debug": {
+  "body": "Markdown email ka HTML preview route se dekho.",
+  "code": [
+   {
+    "file": "routes/web.php (local)",
+    "lang": "php",
+    "code": "Route::get('/mail-preview/shipped', fn () => new App\\Mail\\OrderShipped(App\\Models\\Order::first()));\n"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Markdown email banao:",
+  "tasks": [
+   "`make:mail OrderShipped --markdown=mail.orders.shipped` banao",
+   "Message, button, panel aur table components lagao",
+   "`vendor:publish --tag=laravel-mail` karke logo/colors badlo",
+   "`Attachment::fromStorageDisk` se invoice attach karo aur log mein dekho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Markdown mailable ka `content()` mein kaunsa parameter?",
+   "options": [
+    "view",
+    "`markdown`",
+    "html",
+    "text"
+   ],
+   "answer": 1,
+   "why": "`Content(markdown: 'mail.x')`."
+  },
+  {
+   "q": "Markdown templates publish karne ki command?",
+   "options": [
+    "vendor:publish --tag=laravel-mail",
+    "mail:publish",
+    "make:mail-theme",
+    "view:publish"
+   ],
+   "answer": 0,
+   "why": "`php artisan vendor:publish --tag=laravel-mail`."
+  },
+  {
+   "q": "Attachment ko naam dene ke liye?",
+   "options": [
+    "->name()",
+    "`->as('naam.pdf')`",
+    "->title()",
+    "->label()"
+   ],
+   "answer": 1,
+   "why": "`Attachment::...->as('naam.pdf')`."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Markdown mailable ke fayde?",
+   "a": "Responsive HTML aur plain-text dono apne aap, ready components (button, panel, table), aur likhna aasan."
+  },
+  {
+   "q": "Markdown email mein indentation se kya dikkat?",
+   "a": "Spaces/tabs ki wajah se wo code block ban jaata hai."
+  },
+  {
+   "q": "Attachments kaise jodte hain?",
+   "a": "`attachments()` method mein `Attachment::fromPath/fromStorageDisk/fromData` ka array."
+  },
+  {
+   "q": "Email templates ko brand ke hisaab se kaise badalte ho?",
+   "a": "`vendor:publish --tag=laravel-mail` karke `resources/views/vendor/mail` mein components/theme badalte hain."
+  },
+  {
+   "q": "Inline image kaise dalte ho?",
+   "a": "`$message->embed($path)` ko view mein `<img src>` mein."
+  }
+ ],
+ "summary": [
+  "`make:mail X --markdown=mail.x` aur `Content(markdown: ...)`.",
+  "`x-mail::message`, `button`, `panel`, `table`.",
+  "Template mein indentation mat do.",
+  "`vendor:publish --tag=laravel-mail` se customize.",
+  "`Attachment::fromStorageDisk/fromPath/fromData` aur `->as()`, `->withMime()`."
+ ]
+}

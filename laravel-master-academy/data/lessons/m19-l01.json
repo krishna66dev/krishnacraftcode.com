@@ -1,0 +1,180 @@
+{
+ "id": "m19-l01",
+ "title": "Broadcasting Concepts: Real-time kaise kaam karta hai",
+ "minutes": 30,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "HTTP, polling aur WebSockets ka farak samajhna",
+  "Laravel broadcasting ka poora flow (event, queue, server, Echo) jaanna",
+  "Channel ke teen types (public, private, presence) pehchanna",
+  "Reverb, Pusher aur Ably drivers ka idea lena",
+  "Kab real-time chahiye aur kab nahi, yeh tay karna"
+ ],
+ "prerequisites": [
+  "Events aur Listeners (m17-l01)",
+  "Queues (Module 17)",
+  "Authorization (Module 12)"
+ ],
+ "sections": [
+  {
+   "heading": "Real-time kyun?",
+   "body": "Normal web page tabhi naya data dikhata hai jab user refresh kare ya page khud request bheje. Par kai jagah turant update chahiye: order ka status, chat, live notifications, dashboard ke numbers. Ise **real-time** kehte hain. Laravel ka **event broadcasting** iske liye server-side events ko WebSocket ke zariye browser tak pahunchata hai.",
+   "callout": {
+    "kind": "tip",
+    "text": "Doorbell ki tarah: server khud ghanti bajata hai jab kuch naya ho, tumhe baar-baar darwaza khol ke dekhna nahi padta."
+   }
+  },
+  {
+   "heading": "Polling vs WebSockets",
+   "body": "- **Polling**: browser har kuch second par server se puchta hai 'kuch naya?'. Aasan par server par bahut requests aur dheema.\n- **WebSocket**: browser aur server ke beech ek lagatar khula connection. Server jab chahe browser ko seedha data bhej sakta hai.",
+   "code": [
+    {
+     "file": "idea",
+     "lang": "text",
+     "code": "Polling:    Browser -> \"naya kya?\" -> Server   (har 5 second)\nWebSocket:  Browser <==== khula connection ====> Server\n            Server -> \"order ship ho gaya!\" -> Browser (turant)\n"
+    }
+   ]
+  },
+  {
+   "heading": "Laravel mein poora flow",
+   "body": "Docs ke hisaab se Laravel mein events **broadcast** hote hain: tumhara server event ko ek WebSocket server (Reverb, Pusher ya Ably) tak bhejta hai, aur woh use subscribed browsers (jo Laravel Echo se sunte hain) tak pahunchata hai.",
+   "code": [
+    {
+     "file": "flow",
+     "lang": "text",
+     "code": "1. Controller/Service  -> OrderStatusUpdated::dispatch($order)\n2. Event (ShouldBroadcast) queue mein jaata hai      (queue worker zaroori)\n3. Queue worker -> Reverb server ko event bhejta hai\n4. Reverb server -> us channel ke saare subscribers ko push karta hai\n5. Browser (Laravel Echo) -> event sunta hai -> page update\n"
+    }
+   ],
+   "explain": [
+    "`ShouldBroadcast` events queue par jaate hain, isliye queue worker chalna zaroori hai (docs ke hisaab se broadcasting se pehle queue worker configure karke chalao).",
+    "`ShouldBroadcastNow` queue ke bina turant bhejta hai.",
+    "Browser ki taraf JavaScript library **Laravel Echo** hai."
+   ]
+  },
+  {
+   "heading": "Channels ke teen types",
+   "body": "Browser kis 'kamre' (channel) ko sun raha hai:\n\n- **Public channel** (`Channel`) – koi bhi sun sakta hai, login zaroori nahi. Sirf public data ke liye (jaise live match score).\n- **Private channel** (`PrivateChannel`) – sirf authorized users. Server har subscriber ko `routes/channels.php` ke rule se check karta hai.\n- **Presence channel** (`PresenceChannel`) – private jaisa, aur ye bhi batata hai ki abhi kaun-kaun online hai (chat rooms, 'kaun dekh raha hai').",
+   "callout": {
+    "kind": "warn",
+    "text": "User ka personal data (order, notification) kabhi public channel par mat bhejo. Hamesha private ya presence channel."
+   }
+  },
+  {
+   "heading": "Drivers: Reverb, Pusher, Ably",
+   "body": "Docs ke hisaab se Laravel ke saath teen server-side drivers aate hain: **Laravel Reverb** (Laravel ka apna, free, tumhare server par chalta hai), **Pusher Channels** aur **Ably** (hosted services). Seekhne aur chhote-bade projects ke liye Reverb sabse aasan hai kyunki alag account nahi chahiye.\n\nKab real-time lagao: live order status, chat, collaborative tools, dashboards. Kab nahi: jahan thodi der baad refresh kaafi hai. Real-time ek extra server aur complexity hai."
+  }
+ ],
+ "versionDiff": {
+  "heading": "Broadcasting: Laravel 11, 12 aur 13",
+  "intro": "Broadcasting ka concept aur events teeno versions mein same hain. Laravel 11 mein `install:broadcasting` se setup shuru hua.",
+  "items": {
+   "11": "`php artisan install:broadcasting` `routes/channels.php`, `config/broadcasting.php` banata hai aur Reverb install karne ke liye puchta hai.",
+   "12": "Same as 11, aur docs mein `--reverb`, `--pusher`, `--ably` flags.",
+   "13": "Same as 12. 13 docs mein React/Vue/Svelte ke liye Echo hooks (`useEcho`) aur `configureEcho` bhi hain."
+  }
+ },
+ "errors": [
+  {
+   "error": "Real-time chahiye tha par seedha polling laga di (har 1 second)",
+   "cause": "Server par bahut load aur dheema.",
+   "fix": "WebSocket broadcasting (Reverb) use karo."
+  },
+  {
+   "error": "Personal data public channel par bhej diya",
+   "cause": "Koi bhi us channel ko sun sakta hai.",
+   "fix": "`PrivateChannel` aur `routes/channels.php` mein authorization."
+  },
+  {
+   "error": "Event broadcast hi nahi ho raha",
+   "cause": "Queue worker band hai (ShouldBroadcast queued hota hai).",
+   "fix": "`php artisan queue:work` chalao."
+  }
+ ],
+ "debug": {
+  "body": "Pehle yeh samjho ki flow ke kaunse step par atka hai: event dispatch, queue, Reverb, ya browser.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan queue:work -vvv\nphp artisan reverb:start --debug"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Concepts pakke karo:",
+  "tasks": [
+   "Polling aur WebSocket ka farak apne shabdon mein likho",
+   "Poore flow ke 5 steps apne shabdon mein likho",
+   "Teen use-cases ke liye public/private/presence chuno aur wajah likho",
+   "Docs mein broadcasting ka Introduction padho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "WebSocket ka fayda?",
+   "options": [
+    "Har baar nayi request",
+    "Lagatar khula connection jisse server turant data bhej sakta hai",
+    "Sirf images",
+    "Sirf emails"
+   ],
+   "answer": 1,
+   "why": "Server khud push kar sakta hai."
+  },
+  {
+   "q": "User ke personal data ke liye kaunsa channel?",
+   "options": [
+    "Public",
+    "Private (ya presence)",
+    "Koi bhi",
+    "Cache"
+   ],
+   "answer": 1,
+   "why": "Private channel authorization ke saath."
+  },
+  {
+   "q": "`ShouldBroadcast` event ke liye kya zaroori hai?",
+   "options": [
+    "Queue worker",
+    "Cron",
+    "Seeder",
+    "Mailpit"
+   ],
+   "answer": 0,
+   "why": "`ShouldBroadcast` queued hota hai, isliye queue worker chalna chahiye."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Event broadcasting kya hai?",
+   "a": "Server ke events ko WebSocket server ke zariye browsers tak turant pahunchana, taaki page bina refresh ke update ho."
+  },
+  {
+   "q": "Polling aur WebSockets mein farak?",
+   "a": "Polling mein client baar-baar puchta hai. WebSocket mein ek khula connection hota hai jisme server push karta hai."
+  },
+  {
+   "q": "Public, private aur presence channel mein farak?",
+   "a": "Public: koi bhi. Private: authorization chahiye. Presence: private + kaun online hai ye bhi."
+  },
+  {
+   "q": "Laravel ke broadcasting drivers kaunse hain?",
+   "a": "Laravel Reverb, Pusher Channels, Ably (aur 13 docs ke hisaab se Mercure bhi)."
+  },
+  {
+   "q": "Laravel Echo kya hai?",
+   "a": "Browser ki JavaScript library jo channels subscribe karke events sunti hai."
+  }
+ ],
+ "summary": [
+  "Real-time = server se turant push, bina refresh.",
+  "Flow: event -> queue worker -> Reverb -> Echo -> browser.",
+  "Channels: public, private, presence.",
+  "Drivers: Reverb, Pusher, Ably.",
+  "Personal data private channel par."
+ ]
+}

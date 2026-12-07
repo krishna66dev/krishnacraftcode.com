@@ -1,0 +1,207 @@
+{
+ "id": "m19-l06",
+ "title": "Mini Project: Live Order Status aur Real-time Notifications",
+ "minutes": 50,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Order status ko live update karna (private channel)",
+  "Real-time notification (bell) jodna",
+  "Channel authorization ke saath surakshit banana",
+  "Poore flow ke tests likhna",
+  "Broadcasting ki production checklist banana"
+ ],
+ "prerequisites": [
+  "Laravel Echo (m19-l05)",
+  "Order Flow (m17-l06)",
+  "Notifications (m18-l06)"
+ ],
+ "sections": [
+  {
+   "heading": "Plan",
+   "body": "Order flow mein ab live updates:\n\n- Admin order ka status badalta hai (`pending` -> `shipped` -> `delivered`).\n- `OrderStatusUpdated` event `private-orders.{id}` par broadcast hota hai.\n- Customer ka order page bina refresh ke status badal leta hai.\n- `OrderShipped` notification `database` + `broadcast` par jaati hai aur bell ka count live badhta hai.\n- Sirf order ka owner (ya admin) channel sun sakta hai."
+  },
+  {
+   "heading": "Server side: event, channel aur dispatch",
+   "body": "Teen hisse:",
+   "code": [
+    {
+     "file": "app/Events/OrderStatusUpdated.php",
+     "lang": "php",
+     "code": "class OrderStatusUpdated implements ShouldBroadcast\n{\n    use Dispatchable, InteractsWithSockets, SerializesModels;\n\n    public function __construct(public Order $order) {}\n\n    public function broadcastOn(): array\n    {\n        return [new PrivateChannel(\"orders.{$this->order->id}\")];\n    }\n\n    public function broadcastAs(): string { return 'order.status'; }\n\n    public function broadcastWith(): array\n    {\n        return ['id' => $this->order->id, 'status' => $this->order->status];\n    }\n}\n"
+    },
+    {
+     "file": "routes/channels.php",
+     "lang": "php",
+     "code": "Broadcast::channel('orders.{order}', function (User $user, Order $order) {\n    return $user->id === $order->user_id || $user->isAdmin();\n});\n"
+    },
+    {
+     "file": "Admin OrderStatusController",
+     "lang": "php",
+     "code": "public function update(Request $request, Order $order)\n{\n    Gate::authorize('update', $order);\n\n    $order->update($request->validate([\n        'status' => ['required', 'in:pending,shipped,delivered'],\n    ]));\n\n    OrderStatusUpdated::dispatch($order);\n\n    if ($order->status === 'shipped') {\n        $order->user->notify(new OrderShipped($order));   // database + broadcast\n    }\n\n    return back()->with('success', 'Status update ho gaya.');\n}\n",
+     "editable": true
+    }
+   ]
+  },
+  {
+   "heading": "Real-world example: Frontend (order page aur bell)",
+   "body": "Order page par status live, aur layout mein bell ka count live:",
+   "code": [
+    {
+     "file": "resources/views/orders/show.blade.php",
+     "lang": "html",
+     "code": "<p>Status: <strong id=\"order-status\">{{ $order->status }}</strong></p>\n\n<script type=\"module\">\n    window.Echo.private('orders.{{ $order->id }}')\n        .listen('.order.status', (e) => {\n            document.getElementById('order-status').textContent = e.status;\n        });\n</script>\n"
+    },
+    {
+     "file": "resources/views/components/bell.blade.php",
+     "lang": "html",
+     "code": "@auth\n    <a href=\"{{ route('notifications.index') }}\">\n        Notifications (<span id=\"bell-count\">{{ auth()->user()->unreadNotifications()->count() }}</span>)\n    </a>\n\n    <script type=\"module\">\n        window.Echo.private('App.Models.User.{{ auth()->id() }}')\n            .notification(() => {\n                const el = document.getElementById('bell-count');\n                el.textContent = Number(el.textContent) + 1;\n            });\n    </script>\n@endauth\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "Dono pages ke layout mein `@vite(['resources/js/app.js'])` zaroori hai.",
+    "Bell ka count shuru mein database se, aur nayi notification aane par JavaScript se +1.",
+    "Page chhodne par (SPA mein) `Echo.leave(...)` bhi karna padta hai."
+   ]
+  },
+  {
+   "heading": "Tests",
+   "body": "Event, channel aur notification ke tests:",
+   "code": [
+    {
+     "file": "tests/Feature/OrderBroadcastTest.php",
+     "lang": "php",
+     "code": "use App\\Events\\OrderStatusUpdated;\nuse App\\Notifications\\OrderShipped;\nuse Illuminate\\Support\\Facades\\Event;\nuse Illuminate\\Support\\Facades\\Notification;\n\npublic function test_status_update_dispatches_a_broadcast_event(): void\n{\n    Event::fake([OrderStatusUpdated::class]);\n\n    $this->actingAs($admin)\n        ->put(route('admin.orders.status', $order), ['status' => 'shipped'])\n        ->assertRedirect();\n\n    Event::assertDispatched(OrderStatusUpdated::class, function ($event) use ($order) {\n        return $event->broadcastOn()[0]->name === \"private-orders.{$order->id}\";\n    });\n}\n\npublic function test_shipping_sends_a_notification(): void\n{\n    Notification::fake();\n\n    $this->actingAs($admin)\n        ->put(route('admin.orders.status', $order), ['status' => 'shipped']);\n\n    Notification::assertSentTo($order->user, OrderShipped::class, function ($n, $channels) {\n        return in_array('broadcast', $channels) && in_array('database', $channels);\n    });\n}\n\npublic function test_event_payload_is_small(): void\n{\n    $payload = (new OrderStatusUpdated($order))->broadcastWith();\n\n    $this->assertSame(['id', 'status'], array_keys($payload));\n}\n",
+     "editable": true
+    },
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan test --filter=OrderBroadcastTest"
+    }
+   ],
+   "explain": [
+    "`PrivateChannel` ka `name` property `private-` prefix ke saath hota hai, isliye test mein `private-orders.{id}` check karte hain.",
+    "Channel ke authorization rule ko apne broadcaster config ke saath alag se test karna padta hai (jaise `/broadcasting/auth` par request). Wo test apne driver ke hisaab se likho.",
+    "Test mein asli WebSocket nahi chalta, bas dekhte hain ki sahi event aur sahi payload dispatch hua."
+   ]
+  },
+  {
+   "heading": "Broadcasting production checklist",
+   "body": "- Reverb Supervisor se, `wss://` TLS ke saath (reverse proxy ke peeche).\n- Queue worker alag aur monitored (broadcast events usi se jaate hain).\n- Sab user data wale events private/presence channels par, aur `routes/channels.php` ke rules tested.\n- `broadcastWith()` mein sirf zaroori fields.\n- Frontend mein `Echo.leave()` aur reconnect handling.\n- `VITE_*` keys mein koi secret nahi.\n- Bahut zyada connections ho to Reverb ka scaling (Redis) aur server limits dekho.\n- Fallback: connection toote to bhi page ka data database se sahi dikhna chahiye (broadcast sirf extra update hai)."
+  }
+ ],
+ "versionDiff": {
+  "heading": "Mini project: Laravel 11, 12 aur 13",
+  "intro": "Is project ka poora code teeno versions mein same chalta hai.",
+  "items": {
+   "11": "`ShouldBroadcast`, private channels, `broadcast` notifications aur Echo ka flow available hai.",
+   "12": "Same as 11.",
+   "13": "Same as 11. Starter kits mein `useEcho` hook se frontend aur aasan."
+  }
+ },
+ "errors": [
+  {
+   "error": "Live update nahi aa raha (par database mein status badal gaya)",
+   "cause": "Queue worker band, Reverb band, ya Echo ka channel naam alag.",
+   "fix": "`queue:work`, `reverb:start --debug` chalao aur channel naam check karo."
+  },
+  {
+   "error": "Doosre customer ko mera order ka status dikh raha hai",
+   "cause": "Public channel use kiya ya `routes/channels.php` ka rule dheela.",
+   "fix": "`PrivateChannel` aur owner/admin ka rule."
+  },
+  {
+   "error": "Bell count do baar badh raha hai",
+   "cause": "Page par `Echo.private(...).notification` do baar subscribe ho gaya (layout aur page dono mein).",
+   "fix": "Ek hi jagah subscribe karo, aur page chhodte waqt `Echo.leave`."
+  }
+ ],
+ "debug": {
+  "body": "Teeno process ke logs aur browser console dekho.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan reverb:start --debug\nphp artisan queue:work -vvv\nphp artisan test --filter=OrderBroadcastTest"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Live order status banao:",
+  "tasks": [
+   "`OrderStatusUpdated` event (`PrivateChannel`, `broadcastAs`, `broadcastWith`) aur channel rule banao",
+   "Admin status update method mein event dispatch aur shipped par notification",
+   "Order page par `Echo.private(...).listen('.order.status')` aur bell par `.notification(...)`",
+   "3 tests likho aur `php artisan test` pass karo"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Order ka status live karne ke liye kaunsa channel?",
+   "options": [
+    "Public",
+    "`private-orders.{id}`",
+    "Presence hamesha",
+    "Koi bhi"
+   ],
+   "answer": 1,
+   "why": "Private channel, owner/admin rule ke saath."
+  },
+  {
+   "q": "Broadcast events jaane ke liye kya chalna zaroori hai?",
+   "options": [
+    "Sirf Laravel",
+    "Queue worker aur Reverb",
+    "Sirf Vite",
+    "Cron"
+   ],
+   "answer": 1,
+   "why": "`ShouldBroadcast` queued hota hai."
+  },
+  {
+   "q": "Test mein `private-orders.5` kyun check karte hain?",
+   "options": [
+    "Style",
+    "`PrivateChannel` ka naam `private-` prefix ke saath hota hai",
+    "Typo",
+    "Zaroori nahi"
+   ],
+   "answer": 1,
+   "why": "Echo/Reverb ko `private-` wala naam milta hai."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Live order status ka design samjhao.",
+   "a": "Status badalne par `OrderStatusUpdated` (ShouldBroadcast) `private-orders.{id}` par, channel rule owner/admin, frontend `Echo.private().listen('.order.status')`."
+  },
+  {
+   "q": "Real-time notification kaise banate ho?",
+   "a": "Notification mein `database` aur `broadcast` channels, `toBroadcast`, aur frontend `Echo.private('App.Models.User.{id}').notification()`."
+  },
+  {
+   "q": "Broadcasting production mein kya dhyan rakhte ho?",
+   "a": "Reverb Supervisor/wss, queue worker monitoring, private channels, chhota payload, aur page ka data database se bhi sahi."
+  },
+  {
+   "q": "Broadcasting ko test kaise karte ho?",
+   "a": "`Event::fake`, `Notification::fake`, `broadcastOn()`/`broadcastWith()` ke assertions."
+  },
+  {
+   "q": "Connection toot jaaye to kya?",
+   "a": "Page database se sahi data dikhaye; broadcast sirf extra live update hai, aur Echo reconnect karta hai."
+  }
+ ],
+ "summary": [
+  "Event + `PrivateChannel` + owner/admin rule se live status.",
+  "Notification (`database` + `broadcast`) se live bell.",
+  "Queue worker aur Reverb dono zaroori.",
+  "Tests: `Event::fake`, `Notification::fake`, payload check.",
+  "Production: wss, Supervisor, private channels, chhota payload."
+ ]
+}

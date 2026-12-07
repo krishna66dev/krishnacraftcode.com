@@ -1,0 +1,192 @@
+{
+ "id": "m18-l04",
+ "title": "Mail ko Queue karna aur Test karna",
+ "minutes": 40,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Email ko `queue()`/`later()` se background mein bhejna",
+  "Mailable par `ShouldQueue` lagana",
+  "`Mail::fake()` ke assertions use karna",
+  "Mailable ka content test karna",
+  "Email bhejne ke aam rules jaanna"
+ ],
+ "prerequisites": [
+  "Markdown Mailables aur Attachments (m18-l03)",
+  "Queues (Module 17)"
+ ],
+ "sections": [
+  {
+   "heading": "Email queue kyun?",
+   "body": "SMTP ya API call dheemi hoti hai. Request ke andar email bhejoge to user ko intezaar karna padega aur provider down hua to page fail ho sakta hai. Isliye email hamesha queue se bhejo (queue worker ke saath, Module 17).",
+   "code": [
+    {
+     "file": "controller / listener",
+     "lang": "php",
+     "code": "use Illuminate\\Support\\Facades\\Mail;\n\nMail::to($user)->queue(new OrderConfirmation($order));\n\nMail::to($user)->later(now()->addMinutes(10), new OrderConfirmation($order));\n\nMail::to($user)->queue((new OrderConfirmation($order))->onQueue('emails'));\n",
+     "editable": true
+    },
+    {
+     "file": "ya mailable ko hamesha queued banao",
+     "lang": "php",
+     "code": "use Illuminate\\Contracts\\Queue\\ShouldQueue;\n\nclass OrderConfirmation extends Mailable implements ShouldQueue\n{\n    use Queueable, SerializesModels;\n    // ...\n}\n"
+    }
+   ],
+   "explain": [
+    "`queue()` mail ko queue mein daalta hai, worker (`queue:work`) bhejta hai.",
+    "`later($when, $mailable)` – itni der baad.",
+    "Mailable par `ShouldQueue` ho to `send()` bhi queue mein jaata hai.",
+    "Agar mail transaction ke andar bheji ja rahi ho to `afterCommit` ka dhyan rakho (Module 17)."
+   ]
+  },
+  {
+   "heading": "Real-world example: Mail::fake() se test",
+   "body": "Tests mein asli email nahi bhejte. `Mail::fake()` ke baad assertions:",
+   "code": [
+    {
+     "file": "tests/Feature/OrderMailTest.php",
+     "lang": "php",
+     "code": "use App\\Mail\\OrderConfirmation;\nuse Illuminate\\Support\\Facades\\Mail;\n\npublic function test_confirmation_mail_is_queued(): void\n{\n    Mail::fake();\n\n    // ... order place karne ka code\n\n    Mail::assertQueued(OrderConfirmation::class, function (OrderConfirmation $mail) use ($user) {\n        return $mail->hasTo($user->email);\n    });\n}\n\npublic function test_mail_is_sent_directly(): void\n{\n    Mail::fake();\n\n    Mail::to($user)->send(new OrderConfirmation($order));\n\n    Mail::assertSent(OrderConfirmation::class, 1);   // ek baar\n}\n\npublic function test_no_mail_for_failed_order(): void\n{\n    Mail::fake();\n\n    // ... fail hone wala flow\n\n    Mail::assertNothingSent();\n    Mail::assertNothingQueued();\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`assertSent` direct `send()` ke liye, `assertQueued` `queue()`/`ShouldQueue` ke liye.",
+    "Callback ke andar `$mail->hasTo($email)` se recipient check.",
+    "`assertNothingSent()` / `assertNothingQueued()` negative cases ke liye."
+   ]
+  },
+  {
+   "heading": "Mailable ka content test karna",
+   "body": "Email ka subject aur text bhi test kar sakte ho (mailable ko seedha banake):",
+   "code": [
+    {
+     "file": "test",
+     "lang": "php",
+     "code": "$mailable = new OrderConfirmation($order);\n\n$mailable->assertHasSubject(\"Order #{$order->id} confirm ho gaya\");\n$mailable->assertSeeInHtml($order->user->name);\n$mailable->assertSeeInHtml('Order dekho');\n$mailable->assertSeeInText(\"#{$order->id}\");\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "Yeh mailable ko render karke check karte hain, mail bheje bina.",
+    "Docs ke hisaab se `assertHasReplyTo`, `assertHasBcc`, `assertHasAttachment` jaise assertions bhi hain."
+   ]
+  },
+  {
+   "heading": "Email ke aam rules",
+   "body": "- Hamesha queue se bhejo.\n- Subject saaf, from address apne domain ka.\n- Plain-text version bhi (markdown mailable khud banata hai).\n- Unsubscribe aur preferences (marketing mail ke liye zaroori).\n- User ka email `unique` aur verified rakho (Module 11).\n- Template mein user ka data `{{ }}` se (escaped).\n- Testing mein asli users ko kabhi mail na jaaye (`log`/Mailpit/`Mail::fake()`)."
+  }
+ ],
+ "versionDiff": {
+  "heading": "Queue aur testing: Laravel 11, 12 aur 13",
+  "intro": "`Mail::queue`, `ShouldQueue` aur `Mail::fake()` teeno versions mein same hain.",
+  "items": {
+   "11": "`Mail::to()->queue()`, `later()`, `Mail::fake()`, `assertSent/assertQueued`.",
+   "12": "Same as 11.",
+   "13": "Same as 11. Mailable content assertions 13 docs ke 'Testing Mailable Content' section mein."
+  }
+ },
+ "errors": [
+  {
+   "error": "Queued mail ja hi nahi raha",
+   "cause": "Queue worker band hai.",
+   "fix": "`php artisan queue:work` chalao ya `composer run dev`."
+  },
+  {
+   "error": "Test mein `assertSent` fail (par `queue()` use kiya)",
+   "cause": "Queued mail ke liye `assertQueued` chahiye.",
+   "fix": "`Mail::assertQueued(...)` use karo."
+  },
+  {
+   "error": "Same email do baar chali gayi",
+   "cause": "Listener/job retry hua aur idempotency nahi thi.",
+   "fix": "Mail se pehle check rakho (jaise `confirmation_sent_at`)."
+  }
+ ],
+ "debug": {
+  "body": "Queue mein mail ka job aur failed jobs dekho.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan queue:work --once -vvv\nphp artisan queue:failed"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Mail queue aur test karo:",
+  "tasks": [
+   "`Mail::to($user)->queue(...)` se mail bhejo aur worker chalao",
+   "`OrderConfirmation` par `ShouldQueue` lagao",
+   "`Mail::fake()` ke saath `assertQueued` aur `assertNothingSent` tests likho",
+   "`assertHasSubject` aur `assertSeeInHtml` se content test karo"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Email ko background mein bhejne ka tareeka?",
+   "options": [
+    "`Mail::to()->queue(...)`",
+    "send(...) hi",
+    "dd()",
+    "cache()"
+   ],
+   "answer": 0,
+   "why": "`queue()` ya `ShouldQueue`."
+  },
+  {
+   "q": "Queued mail ko test kaise karte hain?",
+   "options": [
+    "Mail::assertSent",
+    "`Mail::assertQueued`",
+    "Mail::assertNothing",
+    "assertOk"
+   ],
+   "answer": 1,
+   "why": "`assertQueued` queued mail ke liye."
+  },
+  {
+   "q": "Test mein asli email se kaise bachte hain?",
+   "options": [
+    "Kuch nahi",
+    "`Mail::fake()`",
+    "Cache",
+    "Seed"
+   ],
+   "answer": 1,
+   "why": "`Mail::fake()` bhejta hi nahi."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Email queue se kyun bhejte hain?",
+   "a": "SMTP/API dheema aur fail ho sakta hai, isliye request ko block nahi karte."
+  },
+  {
+   "q": "`send` aur `queue` mein farak?",
+   "a": "`send` turant (agar mailable queued nahi). `queue` background worker se."
+  },
+  {
+   "q": "Mail ka test kaise likhte ho?",
+   "a": "`Mail::fake()`, phir `assertSent`/`assertQueued` aur recipient/subject check."
+  },
+  {
+   "q": "Mailable ka content kaise test karte ho?",
+   "a": "Mailable banake `assertHasSubject`, `assertSeeInHtml`, `assertSeeInText`, `assertHasAttachment`."
+  },
+  {
+   "q": "Duplicate email se kaise bachte ho?",
+   "a": "Idempotent flow: pehle check (jaise sent flag) aur retries ka dhyan."
+  }
+ ],
+ "summary": [
+  "Email hamesha queue se: `queue()`, `later()`, `ShouldQueue`.",
+  "`Mail::fake()` + `assertSent`/`assertQueued`/`assertNothingSent`.",
+  "Mailable content: `assertHasSubject`, `assertSeeInHtml`.",
+  "Worker chalna zaroori.",
+  "Idempotency aur preferences yaad rakho."
+ ]
+}

@@ -1,0 +1,209 @@
+{
+ "id": "m18-l01",
+ "title": "Mail Setup: Log, Mailpit aur SMTP se Pehla Email",
+ "minutes": 35,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Laravel mail ke drivers (SMTP, Mailgun, Postmark, Resend, SES) ka idea lena",
+  "`.env` se mail configure karna",
+  "Development mein `log` driver aur Mailpit use karna",
+  "`Mail::raw()` se pehla email bhejna",
+  "`failover` aur `roundrobin` mailers ka idea jaanna"
+ ],
+ "prerequisites": [
+  "Configuration, .env aur Artisan (m02-l05)",
+  "Queues basics (m17-l02)"
+ ],
+ "sections": [
+  {
+   "heading": "Laravel mail kaise kaam karta hai?",
+   "body": "Laravel email bhejne ke liye Symfony Mailer par bana hai. Docs ke hisaab se yeh SMTP, Mailgun, Postmark, Resend, Amazon SES aur sendmail jaise drivers (transports) se email bhej sakta hai. Tumhara code (`Mail::to(...)->send(...)`) same rehta hai, sirf `.env` ka mailer badalta hai.",
+   "callout": {
+    "kind": "tip",
+    "text": "Pehle `log` ya Mailpit se test karo. Asli service (Resend, SES, SMTP) tabhi lagao jab email ka content theek ho."
+   }
+  },
+  {
+   "heading": "Development ke liye: log aur Mailpit",
+   "body": "Local par galti se asli users ko email na chala jaaye, isliye:\n\n- **`log` mailer**: email ek log message ban kar `storage/logs/laravel.log` mein likha jaata hai.\n- **Mailpit**: ek local mail catcher. SMTP `127.0.0.1:1025` par sunta hai aur browser mein inbox dikhata hai (aam taur par `http://localhost:8025`).",
+   "code": [
+    {
+     "file": ".env (log)",
+     "lang": "ini",
+     "code": "MAIL_MAILER=log\nMAIL_FROM_ADDRESS=\"hello@example.com\"\nMAIL_FROM_NAME=\"${APP_NAME}\""
+    },
+    {
+     "file": ".env (Mailpit)",
+     "lang": "ini",
+     "code": "MAIL_MAILER=smtp\nMAIL_HOST=127.0.0.1\nMAIL_PORT=1025\nMAIL_USERNAME=null\nMAIL_PASSWORD=null\nMAIL_FROM_ADDRESS=\"hello@example.com\"\nMAIL_FROM_NAME=\"${APP_NAME}\""
+    }
+   ],
+   "explain": [
+    "`MAIL_FROM_ADDRESS` aur `MAIL_FROM_NAME` har email ka default 'From' hain.",
+    "Naye project ki `.env` mein aksar `MAIL_MAILER=log` pehle se hota hai. Apni `.env` dekho.",
+    "`.env` badalne ke baad `php artisan config:clear` chalao."
+   ]
+  },
+  {
+   "heading": "Real-world example: Pehla email (Tinker se)",
+   "body": "Bina mailable ke ek simple text email:",
+   "code": [
+    {
+     "file": "Tinker",
+     "lang": "php",
+     "code": "use Illuminate\\Support\\Facades\\Mail;\n\nMail::raw('Namaste! Yeh mera pehla Laravel email hai.', function ($message) {\n    $message->to('asha@example.com')->subject('Test email');\n});\n",
+     "editable": true
+    },
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan tinker\ntail -f storage/logs/laravel.log    # MAIL_MAILER=log ho to email yahan dikhega"
+    }
+   ],
+   "explain": [
+    "`Mail::raw($text, $callback)` – seedha text email, bina view ke.",
+    "`log` mailer mein poora raw email (headers, body) log file mein dikhta hai.",
+    "Mailpit mein browser inbox mein dikhega."
+   ]
+  },
+  {
+   "heading": "Production ke liye mailer chunna",
+   "body": "Production mein ek transactional email service use karo (Resend, Postmark, SES, Mailgun) ya SMTP provider. Resend ka example (docs ke hisaab se package aur config):",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "composer require resend/resend-php"
+    },
+    {
+     "file": ".env",
+     "lang": "ini",
+     "code": "MAIL_MAILER=resend\nRESEND_KEY=re_xxxxxxxx\nMAIL_FROM_ADDRESS=\"orders@yourdomain.com\"\nMAIL_FROM_NAME=\"Your Shop\""
+    },
+    {
+     "file": "config/mail.php (failover)",
+     "lang": "php",
+     "code": "// Ek mailer fail ho to doosra:\n'default' => env('MAIL_MAILER', 'failover'),\n\n'mailers' => [\n    'failover' => [\n        'transport' => 'failover',\n        'mailers' => ['resend', 'log'],\n    ],\n],\n"
+    }
+   ],
+   "explain": [
+    "`failover` – pehle mailer fail ho to agle ko try karta hai. `roundrobin` – mailers mein baari-baari se bhejta hai (docs mein dono hain).",
+    "Apne domain par SPF, DKIM, DMARC (DNS records) lagana zaroori hai, warna email spam mein jaata hai. Service ki docs mein steps hote hain.",
+    "Keys (`RESEND_KEY`) kabhi Git mein commit mat karo."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Mail config: Laravel 11, 12 aur 13",
+  "intro": "`Mail` facade aur mailers teeno versions mein same hain.",
+  "items": {
+   "11": "`config/mail.php` ke mailers (`smtp`, `ses`, `postmark`, `resend`, `log`, `failover`, `roundrobin`). Naye project mein `MAIL_MAILER=log` default hota hai.",
+   "12": "Same as 11.",
+   "13": "Same as 11. 13 docs mein Resend, Postmark, Mailgun, SES aur sendmail drivers listed hain."
+  }
+ },
+ "errors": [
+  {
+   "error": "Email nahi aa raha (par error bhi nahi)",
+   "cause": "`MAIL_MAILER=log` hai, email log file mein gaya.",
+   "fix": "`storage/logs/laravel.log` dekho, ya Mailpit/SMTP set karo."
+  },
+  {
+   "error": "Connection could not be established with host 127.0.0.1:1025",
+   "cause": "Mailpit chal nahi raha.",
+   "fix": "Mailpit start karo ya `MAIL_MAILER=log` rakho."
+  },
+  {
+   "error": "`.env` badla par purana mailer chal raha hai",
+   "cause": "Config cache.",
+   "fix": "`php artisan config:clear`."
+  }
+ ],
+ "debug": {
+  "body": "Mail config aur last email dekho.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan config:clear\nphp artisan tinker\n>>> config('mail.default')\n>>> config('mail.from')"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Mail setup karo:",
+  "tasks": [
+   "`.env` mein `MAIL_MAILER=log` aur `MAIL_FROM_*` set karo",
+   "Tinker se `Mail::raw(...)` chalao aur log mein email dekho",
+   "Mailpit install karke SMTP `1025` par try karo (optional)",
+   "Docs mein Resend/Postmark/SES ka setup padho aur ek chuno"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Development mein email ko asli users tak jaane se kaise rokte hain?",
+   "options": [
+    "Kuch nahi",
+    "`log` mailer ya Mailpit",
+    "Production mailer",
+    "Cache"
+   ],
+   "answer": 1,
+   "why": "`log` ya mail catcher."
+  },
+  {
+   "q": "`MAIL_FROM_ADDRESS` kya hai?",
+   "options": [
+    "Receiver",
+    "Har email ka default 'From' address",
+    "Subject",
+    "Password"
+   ],
+   "answer": 1,
+   "why": "Default sender."
+  },
+  {
+   "q": "`failover` mailer kya karta hai?",
+   "options": [
+    "Sab ko bhejta hai",
+    "Ek fail ho to agla mailer try karta hai",
+    "Email queue karta hai",
+    "Email delete karta hai"
+   ],
+   "answer": 1,
+   "why": "Fail hone par agla mailer."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Laravel mail ke drivers kaunse hain?",
+   "a": "SMTP, Mailgun, Postmark, Resend, Amazon SES, sendmail, aur testing ke liye `log`/`array`; `failover` aur `roundrobin` combos."
+  },
+  {
+   "q": "Local par email kaise test karte ho?",
+   "a": "`MAIL_MAILER=log` (log file) ya Mailpit jaisa local mail catcher."
+  },
+  {
+   "q": "`Mail::raw()` kya karta hai?",
+   "a": "Bina view ke seedha text email bhejta hai, chhote tests ke liye."
+  },
+  {
+   "q": "Production email ke liye DNS records kyun zaroori?",
+   "a": "SPF, DKIM, DMARC se mail providers ko pata chalta hai ki email tumhare domain se jayaz hai, warna spam mein jaata hai."
+  },
+  {
+   "q": "Mail credentials kahan rakhte hain?",
+   "a": "`.env` mein, Git mein nahi."
+  }
+ ],
+ "summary": [
+  "Laravel mail Symfony Mailer par; drivers: SMTP, Resend, Postmark, Mailgun, SES.",
+  "Dev mein `log` ya Mailpit.",
+  "`MAIL_FROM_ADDRESS`/`MAIL_FROM_NAME` default sender.",
+  "`failover` aur `roundrobin` mailers.",
+  "Production mein SPF/DKIM/DMARC."
+ ]
+}

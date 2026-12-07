@@ -1,0 +1,204 @@
+{
+ "id": "m18-l05",
+ "title": "Notifications: Ek Message, Kai Channels",
+ "minutes": 45,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Notification aur Mailable ka farak samajhna",
+  "`make:notification` aur `via()`/`toMail()` likhna",
+  "`$user->notify()` aur `Notification::send()` use karna",
+  "Notification ko queue karna",
+  "On-demand notifications aur kuch channels ka idea jaanna"
+ ],
+ "prerequisites": [
+  "Mail ko Queue karna aur Test karna (m18-l04)"
+ ],
+ "sections": [
+  {
+   "heading": "Notification vs Mailable",
+   "body": "**Mailable** sirf ek email hoti hai. **Notification** ek *sandesh* hota hai jo kai **channels** par ja sakta hai: email, database (app ke andar bell), SMS, Slack, broadcast (Module 19). Ek hi notification class likho aur `via()` batayega ki kis channel par bhejna hai.",
+   "callout": {
+    "kind": "tip",
+    "text": "Rule: sirf email bhejni ho to Mailable theek. User ko kai jagah (email + app notification) batana ho to Notification."
+   }
+  },
+  {
+   "heading": "Real-world example: OrderShipped notification",
+   "body": "Notification class mein `via()` channels deta hai, aur har channel ke liye ek `toX()` method:",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan make:notification OrderShipped"
+    },
+    {
+     "file": "app/Notifications/OrderShipped.php",
+     "lang": "php",
+     "code": "<?php\n\nnamespace App\\Notifications;\n\nuse App\\Models\\Order;\nuse Illuminate\\Bus\\Queueable;\nuse Illuminate\\Contracts\\Queue\\ShouldQueue;\nuse Illuminate\\Notifications\\Messages\\MailMessage;\nuse Illuminate\\Notifications\\Notification;\n\nclass OrderShipped extends Notification implements ShouldQueue\n{\n    use Queueable;\n\n    public function __construct(public Order $order) {}\n\n    public function via(object $notifiable): array\n    {\n        return ['mail'];\n    }\n\n    public function toMail(object $notifiable): MailMessage\n    {\n        return (new MailMessage)\n            ->subject(\"Order #{$this->order->id} ship ho gaya\")\n            ->greeting(\"Namaste {$notifiable->name}!\")\n            ->line('Tumhara order bhej diya gaya hai.')\n            ->action('Order dekho', route('orders.show', $this->order))\n            ->line('Shukriya!');\n    }\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`via($notifiable)` – channels ki array. `$notifiable` aksar `User`.",
+    "`toMail()` ek `MailMessage` return karta hai (Laravel use sundar email template mein render karta hai).",
+    "`implements ShouldQueue` – notification background mein bhejegi.",
+    "`MailMessage` ke methods: `subject`, `greeting`, `line`, `action`, `attach` (docs ke hisaab se file attach karne ke liye `attach` method hai)."
+   ]
+  },
+  {
+   "heading": "Notification bhejna",
+   "body": "User model mein `Notifiable` trait hota hai (default `User` mein hai). Phir:",
+   "code": [
+    {
+     "file": "controller / job",
+     "lang": "php",
+     "code": "use App\\Notifications\\OrderShipped;\nuse Illuminate\\Support\\Facades\\Notification;\n\n$user->notify(new OrderShipped($order));\n\n// Kai users ko\nNotification::send($admins, new OrderShipped($order));\n\n// Bina user ke (on-demand): kisi bhi email par\nNotification::route('mail', 'support@example.com')\n    ->notify(new OrderShipped($order));\n",
+     "editable": true
+    },
+    {
+     "file": "app/Models/User.php (default)",
+     "lang": "php",
+     "code": "use Illuminate\\Notifications\\Notifiable;\n\nclass User extends Authenticatable\n{\n    use HasFactory, Notifiable;\n}\n"
+    }
+   ],
+   "explain": [
+    "`$user->notify(...)` – user ki email (ya channel ke hisaab se field) par.",
+    "`Notification::send($users, ...)` – kai users ek saath.",
+    "On-demand notification bina `User` model ke, jaise guest ko ya kisi internal address par."
+   ]
+  },
+  {
+   "heading": "Kaun-kaun se channels?",
+   "body": "Built-in/aam channels:\n\n- **mail**: email.\n- **database**: app ke andar notification list (agla lesson).\n- **broadcast**: real-time (Module 19).\n- **SMS, Slack, Telegram** jaise channels ke liye alag packages/integrations hote hain (jaise Slack ka first-party notification channel package). Apni zarurat ka package dekh lo aur uski compatibility check karo.",
+   "callout": {
+    "kind": "warn",
+    "text": "Notification queued ho to worker chalna zaroori hai. Aur marketing/promotional notifications ke liye user ki preference aur unsubscribe zaroor rakho."
+   }
+  },
+  {
+   "heading": "Notification ko test karna",
+   "body": "Asli bheje bina:",
+   "code": [
+    {
+     "file": "test",
+     "lang": "php",
+     "code": "use App\\Notifications\\OrderShipped;\nuse Illuminate\\Support\\Facades\\Notification;\n\npublic function test_order_shipped_notification_is_sent(): void\n{\n    Notification::fake();\n\n    $user->notify(new OrderShipped($order));\n\n    Notification::assertSentTo($user, OrderShipped::class);\n}\n\npublic function test_nothing_sent(): void\n{\n    Notification::fake();\n\n    Notification::assertNothingSent();\n}\n",
+     "editable": true
+    }
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Notifications: Laravel 11, 12 aur 13",
+  "intro": "Notification classes, `via()`, `toMail()` aur `notify()` teeno versions mein same hain (13 docs mein `toMail(object $notifiable)`).",
+  "items": {
+   "11": "`make:notification`, `Notifiable` trait, `notify()`, `Notification::send/fake`.",
+   "12": "Same as 11.",
+   "13": "Same as 11. 13 docs mein `toMail` ke `MailMessage` ke saath ek `Mailable` return karne ka option bhi hai."
+  }
+ },
+ "errors": [
+  {
+   "error": "Call to undefined method App\\Models\\User::notify()",
+   "cause": "User mein `Notifiable` trait nahi.",
+   "fix": "`use Notifiable;` jodo."
+  },
+  {
+   "error": "Notification bheji par email nahi gaya",
+   "cause": "Queued hai aur worker band, ya `via()` mein `mail` nahi.",
+   "fix": "`queue:work` chalao aur `via()` check karo."
+  },
+  {
+   "error": "Class \"App\\Notifications\\OrderShipped\" not found",
+   "cause": "Notification bani nahi ya `use` galat.",
+   "fix": "`php artisan make:notification OrderShipped`."
+  }
+ ],
+ "debug": {
+  "body": "Notification Tinker se try karo (`MAIL_MAILER=log` ke saath).",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan tinker\n>>> App\\Models\\User::first()->notify(new App\\Notifications\\OrderShipped(App\\Models\\Order::first()))\ntail -f storage/logs/laravel.log"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Notification banao:",
+  "tasks": [
+   "`make:notification OrderShipped` banao aur `toMail()` likho",
+   "`$user->notify(...)` Tinker se chalao aur log mein email dekho",
+   "`ShouldQueue` lagao aur worker chalao",
+   "`Notification::fake()` ke saath `assertSentTo` test likho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Notification aur Mailable mein farak?",
+   "options": [
+    "Koi nahi",
+    "Notification kai channels par ja sakti hai, Mailable sirf email",
+    "Mailable kai channels",
+    "Notification sirf SMS"
+   ],
+   "answer": 1,
+   "why": "`via()` se channels."
+  },
+  {
+   "q": "`via()` kya deta hai?",
+   "options": [
+    "Subject",
+    "Channels ki array",
+    "Recipients",
+    "Queue name"
+   ],
+   "answer": 1,
+   "why": "Jaise `['mail', 'database']`."
+  },
+  {
+   "q": "User ko notify karne ke liye kaunsa trait chahiye?",
+   "options": [
+    "HasFactory",
+    "Notifiable",
+    "HasApiTokens",
+    "SoftDeletes"
+   ],
+   "answer": 1,
+   "why": "`Notifiable` trait."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Notification aur Mailable mein kab kya?",
+   "a": "Sirf email ho to Mailable. Kai channels (email, database, broadcast, SMS) par ek hi message ho to Notification."
+  },
+  {
+   "q": "Notification kaise bhejte hain?",
+   "a": "`$user->notify(new X)` ya `Notification::send($users, new X)`."
+  },
+  {
+   "q": "On-demand notification kya hai?",
+   "a": "Bina `User` model ke kisi bhi address par bhejna: `Notification::route('mail', $email)->notify(...)`."
+  },
+  {
+   "q": "Notification ko queue kaise karte hain?",
+   "a": "Class par `implements ShouldQueue` aur `Queueable`."
+  },
+  {
+   "q": "Notification ko test kaise karte ho?",
+   "a": "`Notification::fake()` aur `assertSentTo`, `assertNothingSent`."
+  }
+ ],
+ "summary": [
+  "Notification = ek message, kai channels (`via()`).",
+  "`make:notification`, `toMail()`, `$user->notify()`.",
+  "`Notifiable` trait, `Notification::send/route`.",
+  "`ShouldQueue` se background.",
+  "`Notification::fake()` se test."
+ ]
+}

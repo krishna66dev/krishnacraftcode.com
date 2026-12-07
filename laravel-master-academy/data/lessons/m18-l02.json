@@ -1,0 +1,203 @@
+{
+ "id": "m18-l02",
+ "title": "Mailables: Email ko Class mein banana",
+ "minutes": 45,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "`make:mail` se mailable banana",
+  "`envelope()`, `content()` aur `attachments()` methods samajhna",
+  "Constructor se data pass karna aur view mein use karna",
+  "Recipients (`to`, `cc`, `bcc`), `from` aur `replyTo` lagana",
+  "Mail ko Blade view se banana"
+ ],
+ "prerequisites": [
+  "Mail Setup (m18-l01)",
+  "Blade Basics (Module 05)"
+ ],
+ "sections": [
+  {
+   "heading": "Mailable kya hai?",
+   "body": "Har tarah ki email (order confirmation, welcome, invoice) ek **Mailable class** hoti hai. Docs ke hisaab se mailable ki configuration `envelope`, `content` aur `attachments` methods mein hoti hai. `envelope` subject (aur kabhi recipients) deta hai, `content` Blade template batata hai.",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan make:mail OrderConfirmation"
+    }
+   ]
+  },
+  {
+   "heading": "Real-world example: OrderConfirmation",
+   "body": "Order ka data constructor se lo. Public properties view mein apne aap mil jaati hain.",
+   "code": [
+    {
+     "file": "app/Mail/OrderConfirmation.php",
+     "lang": "php",
+     "code": "<?php\n\nnamespace App\\Mail;\n\nuse App\\Models\\Order;\nuse Illuminate\\Bus\\Queueable;\nuse Illuminate\\Mail\\Mailable;\nuse Illuminate\\Mail\\Mailables\\Address;\nuse Illuminate\\Mail\\Mailables\\Content;\nuse Illuminate\\Mail\\Mailables\\Envelope;\nuse Illuminate\\Queue\\SerializesModels;\n\nclass OrderConfirmation extends Mailable\n{\n    use Queueable, SerializesModels;\n\n    public function __construct(public Order $order) {}\n\n    public function envelope(): Envelope\n    {\n        return new Envelope(\n            from: new Address('orders@example.com', 'Apni Dukaan'),\n            replyTo: [new Address('support@example.com', 'Support')],\n            subject: \"Order #{$this->order->id} confirm ho gaya\",\n        );\n    }\n\n    public function content(): Content\n    {\n        return new Content(\n            view: 'mail.orders.confirmation',\n        );\n    }\n\n    public function attachments(): array\n    {\n        return [];\n    }\n}\n",
+     "editable": true
+    },
+    {
+     "file": "resources/views/mail/orders/confirmation.blade.php",
+     "lang": "html",
+     "code": "<h1>Namaste {{ $order->user->name }}!</h1>\n\n<p>Tumhara order <strong>#{{ $order->id }}</strong> mil gaya hai.</p>\n\n<p>Total: Rs. {{ number_format($order->total, 2) }}</p>\n\n<a href=\"{{ route('orders.show', $order) }}\">Order dekho</a>\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`Envelope(subject: ..., from: ..., replyTo: [...])` – subject aur address. `from` na do to `MAIL_FROM_*` use hota hai.",
+    "`Content(view: '...')` – Blade view. Public property `$order` view mein seedha milti hai.",
+    "Generated file (`make:mail`) ka dhancha rakho: usme `Queueable`, `SerializesModels` traits aate hain.",
+    "Constructor mein Eloquent model do, `SerializesModels` queue par bhejte waqt sirf id save karta hai."
+   ]
+  },
+  {
+   "heading": "Email bhejna",
+   "body": "`Mail` facade se recipients tay karke mailable bhejte ho:",
+   "code": [
+    {
+     "file": "controller / listener",
+     "lang": "php",
+     "code": "use App\\Mail\\OrderConfirmation;\nuse Illuminate\\Support\\Facades\\Mail;\n\nMail::to($order->user)->send(new OrderConfirmation($order));\n\nMail::to('asha@example.com')\n    ->cc('manager@example.com')\n    ->bcc('audit@example.com')\n    ->send(new OrderConfirmation($order));\n\n// Kai users\nMail::to($users)->send(new OrderConfirmation($order));\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`to($user)` – User model do to uska `email` use hota hai (aur `name`).",
+    "`cc` sab ko dikhta hai, `bcc` chhupa rehta hai.",
+    "Har recipient ko alag email jaana ho to loop mein bhejo, ek hi `to($users)` mein sab ek email ke recipients bante hain aur ek dusre ke address dikh sakte hain."
+   ],
+   "callout": {
+    "kind": "warn",
+    "text": "Kai logon ko alag-alag email dene ho to loop chalao, `Mail::to($users)` sab ko ek hi message ke recipients bana deta hai."
+   }
+  },
+  {
+   "heading": "Email ka content test karna (preview)",
+   "body": "Mail design dekhne ke liye mailable ko seedha route se return kar sakte ho (sirf local par):",
+   "code": [
+    {
+     "file": "routes/web.php (sirf development)",
+     "lang": "php",
+     "code": "use App\\Mail\\OrderConfirmation;\nuse App\\Models\\Order;\n\nif (app()->isLocal()) {\n    Route::get('/mail-preview', fn () => new OrderConfirmation(Order::first()));\n}\n"
+    }
+   ],
+   "explain": [
+    "Browser mein poora email dikhega, bina bheje.",
+    "Is route ko production mein kabhi mat rakho."
+   ]
+  }
+ ],
+ "versionDiff": {
+  "heading": "Mailables: Laravel 11, 12 aur 13",
+  "intro": "Mailable ka `envelope`/`content`/`attachments` structure teeno versions mein same hai (13 docs ke hisaab se).",
+  "items": {
+   "11": "`envelope()`, `content()`, `attachments()` methods.",
+   "12": "Same as 11.",
+   "13": "Same as 11. 13 docs mein bhi yahi structure aur `Address`, `Envelope`, `Content` classes."
+  }
+ },
+ "errors": [
+  {
+   "error": "Undefined variable $order (email view mein)",
+   "cause": "Property `public` nahi hai ya `with` mein nahi di.",
+   "fix": "Constructor mein `public Order $order`."
+  },
+  {
+   "error": "Class \"App\\Mail\\OrderConfirmation\" not found",
+   "cause": "Mailable bana nahi ya namespace galat.",
+   "fix": "`php artisan make:mail OrderConfirmation` aur `use App\\Mail\\OrderConfirmation;`."
+  },
+  {
+   "error": "Email bina name ke jaa raha hai",
+   "cause": "User model ka naam address mein nahi pass hua.",
+   "fix": "`Mail::to($user)` (model), ya `new Address($email, $name)` use karo."
+  }
+ ],
+ "debug": {
+  "body": "Email ka raw content log mein dekho, ya preview route se.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "tail -f storage/logs/laravel.log\nphp artisan tinker\n>>> Mail::to('a@example.com')->send(new App\\Mail\\OrderConfirmation(App\\Models\\Order::first()))"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Pehla mailable banao:",
+  "tasks": [
+   "`make:mail OrderConfirmation` banao aur subject/from set karo",
+   "Blade view `mail/orders/confirmation.blade.php` banao",
+   "Tinker se bhejo aur log mein email dekho",
+   "Local preview route banao aur browser mein dekho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Mailable ka subject kahan set hota hai?",
+   "options": [
+    "content()",
+    "`envelope()`",
+    "attachments()",
+    "boot()"
+   ],
+   "answer": 1,
+   "why": "`Envelope(subject: ...)`."
+  },
+  {
+   "q": "View mein data kaise milta hai?",
+   "options": [
+    "Sirf `with()`",
+    "Constructor ki public properties ya `Content(with: [...])`",
+    "Session",
+    "Cache"
+   ],
+   "answer": 1,
+   "why": "Public properties apne aap view mein aati hain."
+  },
+  {
+   "q": "Email bhejne ka syntax?",
+   "options": [
+    "Mail::send()",
+    "`Mail::to($user)->send(new X)`",
+    "send(new X)",
+    "mail($user)"
+   ],
+   "answer": 1,
+   "why": "`Mail::to(...)->send(...)`."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Mailable class kya hai?",
+   "a": "Ek email ko represent karne wali class jisme `envelope`, `content` aur `attachments` methods hote hain."
+  },
+  {
+   "q": "`envelope` aur `content` mein farak?",
+   "a": "`envelope` subject/from/replyTo deta hai. `content` batata hai kaunsa view/markdown use hoga aur kaunsa data."
+  },
+  {
+   "q": "Mail ko view mein data kaise dete ho?",
+   "a": "Constructor ki public properties (apne aap) ya `Content(with: [...])`."
+  },
+  {
+   "q": "`cc` aur `bcc` mein farak?",
+   "a": "`cc` ke recipients sabko dikhte hain, `bcc` ke chhupe rehte hain."
+  },
+  {
+   "q": "Mail design kaise preview karte ho?",
+   "a": "Local route se mailable return karke browser mein, ya Mailpit/log."
+  }
+ ],
+ "summary": [
+  "`make:mail` -> `envelope`, `content`, `attachments`.",
+  "Constructor ki public properties view mein.",
+  "`Mail::to(...)->cc()->bcc()->send(new X)`.",
+  "Kai logon ko alag email: loop.",
+  "Local preview route (production mein nahi)."
+ ]
+}

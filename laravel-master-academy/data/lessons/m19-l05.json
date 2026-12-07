@@ -1,0 +1,227 @@
+{
+ "id": "m19-l05",
+ "title": "Laravel Echo: Frontend par events sunna",
+ "minutes": 45,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Echo ki configuration (`echo.js`) samajhna",
+  "`Echo.channel`, `Echo.private`, `Echo.join` se subscribe karna",
+  "`.listen()` ke event naam ke rules jaanna",
+  "Notifications ko Echo se sunna",
+  "React/Vue ke `useEcho` hook ka idea lena"
+ ],
+ "prerequisites": [
+  "Channels aur Authorization (m19-l04)",
+  "Blade aur Vite (m05-l05)"
+ ],
+ "sections": [
+  {
+   "heading": "Echo config",
+   "body": "`install:broadcasting` `resources/js/echo.js` banata hai jo `window.Echo` set karta hai. Reverb ke liye default config kuch aisi hoti hai (Reverb Pusher protocol use karta hai, isliye `pusher-js` bhi chahiye):",
+   "code": [
+    {
+     "file": "resources/js/echo.js",
+     "lang": "js",
+     "code": "import Echo from 'laravel-echo';\nimport Pusher from 'pusher-js';\n\nwindow.Pusher = Pusher;\n\nwindow.Echo = new Echo({\n    broadcaster: 'reverb',\n    key: import.meta.env.VITE_REVERB_APP_KEY,\n    wsHost: import.meta.env.VITE_REVERB_HOST,\n    wsPort: import.meta.env.VITE_REVERB_PORT ?? 80,\n    wssPort: import.meta.env.VITE_REVERB_PORT ?? 443,\n    forceTLS: (import.meta.env.VITE_REVERB_SCHEME ?? 'https') === 'https',\n    enabledTransports: ['ws', 'wss'],\n});\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`broadcaster: 'reverb'` – Reverb server se baat karega.",
+    "`key`, `wsHost`, `wsPort` – `.env` ke `VITE_REVERB_*` se aate hain.",
+    "Yeh file `resources/js/app.js` se import hoti hai. `.env` badalne par `npm run dev` restart karo."
+   ]
+  },
+  {
+   "heading": "Real-world example: Order ka live status",
+   "body": "Page par order ka status dikhao, aur event aate hi badal do. Private channel hai, isliye user login hona chahiye aur `routes/channels.php` ka rule pass hona chahiye.",
+   "code": [
+    {
+     "file": "resources/views/orders/show.blade.php",
+     "lang": "html",
+     "code": "<p>Status: <strong id=\"order-status\">{{ $order->status }}</strong></p>\n\n<script type=\"module\">\n    window.Echo.private('orders.{{ $order->id }}')\n        .listen('.order.status', (e) => {\n            document.getElementById('order-status').textContent = e.status;\n        });\n</script>\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`Echo.private('orders.5')` – channel `private-orders.5` subscribe karta hai (`private-` prefix Echo khud lagata hai).",
+    "`.listen('.order.status', cb)` – **shuru mein dot**: jab event mein `broadcastAs()` se custom naam diya ho, Echo ko bata dena padta hai ki naam poora hai, namespace mat jodo.",
+    "Callback ko wahi data milta hai jo `broadcastWith()` ne bheja (`e.status`).",
+    "Layout mein `@vite(['resources/js/app.js'])` hona chahiye taaki `window.Echo` bane."
+   ]
+  },
+  {
+   "heading": "Public aur presence channels",
+   "body": "Teeno tarah ke channels ke liye Echo ke alag methods:",
+   "code": [
+    {
+     "file": "public",
+     "lang": "js",
+     "code": "Echo.channel('scores')\n    .listen('.score.updated', (e) => console.log(e.score));\n"
+    },
+    {
+     "file": "presence (kaun online hai)",
+     "lang": "js",
+     "code": "Echo.join('support.1')\n    .here((users) => console.log('Abhi online:', users))\n    .joining((user) => console.log(user.name, 'aaya'))\n    .leaving((user) => console.log(user.name, 'gaya'))\n    .listen('.message.sent', (e) => console.log(e.text));\n"
+    },
+    {
+     "file": "channel chhodna",
+     "lang": "js",
+     "code": "Echo.leave('orders.5');"
+    }
+   ],
+   "explain": [
+    "`Echo.join()` presence channel ke liye. `here`, `joining`, `leaving` online members ke events.",
+    "Page chhodte waqt (ya SPA mein component hatate waqt) `Echo.leave()` se channel chhodo, warna connection bhare rehte hain."
+   ]
+  },
+  {
+   "heading": "Notifications Echo se sunna",
+   "body": "Module 18 ki notification mein `broadcast` channel lagake user ke private channel par sun sakte ho:",
+   "code": [
+    {
+     "file": "OrderShipped notification",
+     "lang": "php",
+     "code": "use Illuminate\\Notifications\\Messages\\BroadcastMessage;\n\npublic function via(object $notifiable): array\n{\n    return ['database', 'broadcast'];\n}\n\npublic function toBroadcast(object $notifiable): BroadcastMessage\n{\n    return new BroadcastMessage([\n        'order_id' => $this->order->id,\n        'message'  => \"Order #{$this->order->id} ship ho gaya\",\n    ]);\n}\n"
+    },
+    {
+     "file": "frontend",
+     "lang": "js",
+     "code": "Echo.private('App.Models.User.' + userId)\n    .notification((notification) => {\n        console.log(notification.message);\n    });\n"
+    }
+   ],
+   "explain": [
+    "Notification ka broadcast private channel `App.Models.User.{id}` par jaata hai (jiska rule `routes/channels.php` mein default hota hai).",
+    "Notification queued ho to queue worker bhi chalna chahiye."
+   ]
+  },
+  {
+   "heading": "React/Vue ke liye useEcho",
+   "body": "Agar tum Laravel ke React/Vue (13 mein Svelte) starter kits use kar rahe ho to docs ke hisaab se `useEcho` hook aata hai jo component hatne par channel khud chhod deta hai:",
+   "code": [
+    {
+     "file": "React (idea)",
+     "lang": "js",
+     "code": "useEcho(`orders.${orderId}`, 'OrderStatusUpdated', (e) => {\n    console.log(e.order.id);\n});\n"
+    }
+   ],
+   "callout": {
+    "kind": "tip",
+    "text": "Hook ka exact naam/signature apne starter kit ke `@laravel/echo-react` / `@laravel/echo-vue` docs se milao. Custom `broadcastAs()` ho to event ka naam hook mein docs ke hisaab se dekho."
+   }
+  }
+ ],
+ "versionDiff": {
+  "heading": "Echo: Laravel 11, 12 aur 13",
+  "intro": "Echo ka `Echo.channel/private/join` aur `.listen()` teeno versions mein same hai. 12 aur 13 docs mein React/Vue ke liye hooks bhi hain.",
+  "items": {
+   "11": "`install:broadcasting` `resources/js/echo.js` banata hai aur `laravel-echo`, `pusher-js` install karta hai.",
+   "12": "Same as 11. Starter kits (React/Vue) ke liye `useEcho` hook.",
+   "13": "Same as 12. 13 docs mein `configureEcho` (`@laravel/echo-react`, `@laravel/echo-vue`) aur `useEcho` hook (React, Vue, Svelte)."
+  }
+ },
+ "errors": [
+  {
+   "error": "window.Echo is undefined",
+   "cause": "`echo.js` `app.js` mein import nahi hua ya layout mein `@vite` nahi.",
+   "fix": "`resources/js/app.js` mein `import './echo';` aur layout mein `@vite(['resources/js/app.js'])`."
+  },
+  {
+   "error": "Event listen hi nahi ho raha",
+   "cause": "`broadcastAs()` custom naam hai par `.listen('order.status')` (bina dot ke).",
+   "fix": "Custom naam ke liye `.listen('.order.status', ...)`."
+  },
+  {
+   "error": "Vite ne naya `.env` nahi uthaya (connection galat host par)",
+   "cause": "`npm run dev` ke baad `.env` badla.",
+   "fix": "`npm run dev` restart karo."
+  }
+ ],
+ "debug": {
+  "body": "Console mein connection state aur subscribed channels dekho.",
+  "code": [
+   {
+    "file": "browser console",
+    "lang": "js",
+    "code": "window.Echo.connector.pusher.connection.state;      // 'connected'\nObject.keys(window.Echo.connector.channels);        // subscribed channels\n"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Echo se events suno:",
+  "tasks": [
+   "Order page par `Echo.private('orders.ID').listen('.order.status', ...)` lagao",
+   "Status update karke page par turant badlaav dekho (bina refresh)",
+   "Ek public aur ek presence channel (`Echo.join`) ka chhota demo banao",
+   "Notification mein `broadcast` channel jodkar `Echo.private('App.Models.User.ID').notification(...)` suno"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Custom `broadcastAs('order.status')` ko Echo mein kaise sunte hain?",
+   "options": [
+    "`.listen('order.status')`",
+    "`.listen('.order.status')` (shuru mein dot)",
+    "`.on('status')`",
+    "`.get('order')`"
+   ],
+   "answer": 1,
+   "why": "Leading dot ke saath."
+  },
+  {
+   "q": "Private channel Echo mein kaise subscribe karte hain?",
+   "options": [
+    "Echo.channel('x')",
+    "`Echo.private('x')`",
+    "Echo.open('x')",
+    "Echo.listen('x')"
+   ],
+   "answer": 1,
+   "why": "`Echo.private('orders.5')`."
+  },
+  {
+   "q": "Page chhodte waqt kya karna chahiye?",
+   "options": [
+    "Kuch nahi",
+    "`Echo.leave('channel')`",
+    "Cache clear",
+    "Reload"
+   ],
+   "answer": 1,
+   "why": "Channel chhodo, warna connections bhare rehte hain."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Laravel Echo kya karta hai?",
+   "a": "Browser ki taraf se channels subscribe karke server ke broadcast events sunta hai."
+  },
+  {
+   "q": "`.listen('.event')` mein dot kyun?",
+   "a": "Jab `broadcastAs()` se custom naam diya ho, dot Echo ko batata hai ki naam poora hai (namespace nahi jodna)."
+  },
+  {
+   "q": "Presence channel mein kaun online hai kaise pata chalta hai?",
+   "a": "`Echo.join()` ke `here`, `joining`, `leaving` callbacks se."
+  },
+  {
+   "q": "Notifications ko real-time kaise sunte ho?",
+   "a": "Notification `broadcast` channel par bhejo aur `Echo.private('App.Models.User.' + id).notification(cb)`."
+  },
+  {
+   "q": "`window.Echo` undefined kyun aata hai?",
+   "a": "`echo.js` import nahi hui ya `@vite` layout mein nahi."
+  }
+ ],
+ "summary": [
+  "`echo.js` mein `broadcaster: 'reverb'` aur `VITE_REVERB_*`.",
+  "`Echo.channel` (public), `Echo.private`, `Echo.join` (presence).",
+  "Custom event naam `.listen('.naam')` (dot ke saath).",
+  "Notifications: `.notification(cb)` aur `broadcast` channel.",
+  "React/Vue: `useEcho`; page chhodte waqt `Echo.leave`."
+ ]
+}

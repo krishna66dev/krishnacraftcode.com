@@ -1109,7 +1109,68 @@
    "title": "Mail and Notifications",
    "level": "advanced",
    "icon": "envelope",
-   "lessons": []
+   "lessons": [
+    {
+     "id": "m18-l01",
+     "title": "Mail Setup: Log, Mailpit aur SMTP se Pehla Email",
+     "minutes": 35,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m18-l02",
+     "title": "Mailables: Email ko Class mein banana",
+     "minutes": 45,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m18-l03",
+     "title": "Markdown Mailables aur Attachments",
+     "minutes": 45,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m18-l04",
+     "title": "Mail ko Queue karna aur Test karna",
+     "minutes": 40,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m18-l05",
+     "title": "Notifications: Ek Message, Kai Channels",
+     "minutes": 45,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m18-l06",
+     "title": "Database Notifications, Preferences aur Mini Project",
+     "minutes": 50,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    }
+   ]
   },
   {
    "id": "m19",
@@ -1117,7 +1178,68 @@
    "title": "Broadcasting and WebSockets",
    "level": "advanced",
    "icon": "broadcast",
-   "lessons": []
+   "lessons": [
+    {
+     "id": "m19-l01",
+     "title": "Broadcasting Concepts: Real-time kaise kaam karta hai",
+     "minutes": 30,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m19-l02",
+     "title": "Reverb Setup: install:broadcasting aur Server chalana",
+     "minutes": 40,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m19-l03",
+     "title": "Events ko Broadcast karna: ShouldBroadcast",
+     "minutes": 45,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m19-l04",
+     "title": "Channels aur Authorization: Private aur Presence",
+     "minutes": 45,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m19-l05",
+     "title": "Laravel Echo: Frontend par events sunna",
+     "minutes": 45,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    },
+    {
+     "id": "m19-l06",
+     "title": "Mini Project: Live Order Status aur Real-time Notifications",
+     "minutes": 50,
+     "versions": [
+      "11",
+      "12",
+      "13"
+     ]
+    }
+   ]
   },
   {
    "id": "m20",

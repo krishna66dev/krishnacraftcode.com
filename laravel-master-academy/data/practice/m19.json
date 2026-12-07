@@ -1,0 +1,136 @@
+{
+ "mcq": [
+  {
+   "q": "WebSocket ka fayda?",
+   "options": [
+    "Har baar nayi request",
+    "Lagatar khula connection, server turant data bhej sakta hai",
+    "Sirf images",
+    "Sirf emails"
+   ],
+   "answer": 1,
+   "why": "Server push kar sakta hai."
+  },
+  {
+   "q": "User ke personal data ke liye kaunsa channel?",
+   "options": [
+    "Public",
+    "Private (ya presence)",
+    "Koi bhi",
+    "Cache"
+   ],
+   "answer": 1,
+   "why": "Authorization wala channel."
+  },
+  {
+   "q": "Event ko broadcast banane ke liye kya implement karte hain?",
+   "options": [
+    "Mailable",
+    "`ShouldBroadcast`",
+    "Notifiable",
+    "Queueable"
+   ],
+   "answer": 1,
+   "why": "`ShouldBroadcast` interface."
+  },
+  {
+   "q": "Private channel ka authorization kahan likhte hain?",
+   "options": [
+    "`routes/channels.php`",
+    "routes/web.php",
+    "`.env`",
+    "config/app.php"
+   ],
+   "answer": 0,
+   "why": "`Broadcast::channel(...)`."
+  },
+  {
+   "q": "Custom `broadcastAs('order.status')` ko Echo mein kaise sunte hain?",
+   "options": [
+    "`.listen('order.status')`",
+    "`.listen('.order.status')` (shuru mein dot)",
+    "`.on('status')`",
+    "`.get('order')`"
+   ],
+   "answer": 1,
+   "why": "Leading dot."
+  },
+  {
+   "q": "WebSocket server chalane ki command?",
+   "options": [
+    "php artisan serve",
+    "`php artisan reverb:start`",
+    "php artisan queue:work",
+    "npm run build"
+   ],
+   "answer": 1,
+   "why": "`reverb:start`."
+  }
+ ],
+ "assignments": [
+  {
+   "title": "Live scores (public channel)",
+   "level": "Intermediate",
+   "brief": "Public channel par live score dikhao.",
+   "tasks": [
+    "`ScoreUpdated` event (`ShouldBroadcast`, public `Channel('scores')`)",
+    "`broadcastWith()` mein sirf `team` aur `score`",
+    "Page par `Echo.channel('scores').listen('.score.updated', ...)`",
+    "Tinker se event dispatch karke page par live badlaav dekho"
+   ],
+   "explain": "Public channel mein authorization nahi hota, sirf public data bhejo.",
+   "solution": [
+    {
+     "file": "app/Events/ScoreUpdated.php",
+     "lang": "php",
+     "code": "public function broadcastOn(): array\n{\n    return [new Channel('scores')];\n}\n\npublic function broadcastAs(): string\n{\n    return 'score.updated';\n}\n\npublic function broadcastWith(): array\n{\n    return ['team' => $this->team, 'score' => $this->score];\n}\n"
+    }
+   ]
+  },
+  {
+   "title": "Private order channel",
+   "level": "Intermediate",
+   "brief": "Order ke private channel ko authorize karo.",
+   "tasks": [
+    "`routes/channels.php` mein `orders.{order}` ka rule (owner ya admin)",
+    "Event mein `PrivateChannel(\"orders.{$this->order->id}\")`",
+    "Frontend par `Echo.private(...)` aur `.listen('.order.status')`",
+    "Doosre user se subscribe karke 403 dekho"
+   ],
+   "explain": "Channel naam sab jagah same hona chahiye.",
+   "solution": [
+    {
+     "file": "routes/channels.php",
+     "lang": "php",
+     "code": "Broadcast::channel('orders.{order}', function (User $user, Order $order) {\n    return $user->id === $order->user_id || $user->isAdmin();\n});\n"
+    }
+   ]
+  }
+ ],
+ "interview": [
+  {
+   "q": "What is event broadcasting in Laravel?",
+   "a": "Server-side events ko WebSocket server (Reverb/Pusher/Ably) ke zariye browsers tak push karna."
+  },
+  {
+   "q": "What is the difference between public, private and presence channels?",
+   "a": "Public: koi bhi. Private: authorization. Presence: private + online members ki info."
+  },
+  {
+   "q": "How do you authorize a private channel?",
+   "a": "`routes/channels.php` mein `Broadcast::channel('naam.{x}', callback)`; Echo `/broadcasting/auth` se permission leta hai."
+  },
+  {
+   "q": "What do you need running for broadcasting?",
+   "a": "App, Reverb server (`reverb:start`), queue worker aur frontend assets."
+  },
+  {
+   "q": "How do you listen to a broadcast event in the browser?",
+   "a": "Laravel Echo: `Echo.private('channel').listen('.event.name', cb)`."
+  },
+  {
+   "q": "Why use broadcastWith()?",
+   "a": "Taaki sirf zaroori aur safe data jaaye, poora model nahi."
+  }
+ ]
+}

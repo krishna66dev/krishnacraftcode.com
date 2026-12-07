@@ -1,0 +1,237 @@
+{
+ "id": "m18-l06",
+ "title": "Database Notifications, Preferences aur Mini Project",
+ "minutes": 50,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "`database` channel aur `notifications` table banana",
+  "Unread notifications dikhana aur `markAsRead()`",
+  "User preferences se channels tay karna",
+  "Order flow mein asli email aur notification jodna",
+  "Poore flow ke tests likhna"
+ ],
+ "prerequisites": [
+  "Notifications (m18-l05)",
+  "Order Placed Flow (m17-l06)"
+ ],
+ "sections": [
+  {
+   "heading": "Database notifications",
+   "body": "App ke andar bell icon wale notifications ke liye `database` channel. Pehle table:",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan make:notifications-table\nphp artisan migrate"
+    },
+    {
+     "file": "app/Notifications/OrderShipped.php",
+     "lang": "php",
+     "code": "public function via(object $notifiable): array\n{\n    return ['mail', 'database'];\n}\n\npublic function toArray(object $notifiable): array\n{\n    return [\n        'order_id' => $this->order->id,\n        'message'  => \"Order #{$this->order->id} ship ho gaya\",\n    ];\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`make:notifications-table` `notifications` table ki migration banata hai (docs ke hisaab se; UUID/ULID wale models ho to migration mein `morphs` ki jagah `uuidMorphs`/`ulidMorphs`).",
+    "Database channel `toDatabase()` dhundta hai, na mile to `toArray()` ka data JSON column mein save karta hai."
+   ]
+  },
+  {
+   "heading": "Real-world example: Bell aur mark as read",
+   "body": "Logged-in user ke notifications dikhao aur padhne par mark karo:",
+   "code": [
+    {
+     "file": "routes/web.php",
+     "lang": "php",
+     "code": "use Illuminate\\Http\\Request;\n\nRoute::middleware('auth')->group(function () {\n    Route::get('/notifications', function (Request $request) {\n        return view('notifications.index', [\n            'notifications' => $request->user()->notifications()->latest()->paginate(15),\n        ]);\n    })->name('notifications.index');\n\n    Route::post('/notifications/{id}/read', function (Request $request, string $id) {\n        $request->user()->notifications()->findOrFail($id)->markAsRead();\n\n        return back();\n    })->name('notifications.read');\n\n    Route::post('/notifications/read-all', function (Request $request) {\n        $request->user()->unreadNotifications->markAsRead();\n\n        return back();\n    })->name('notifications.readAll');\n});\n",
+     "editable": true
+    },
+    {
+     "file": "resources/views/components/bell.blade.php",
+     "lang": "html",
+     "code": "@auth\n    <a href=\"{{ route('notifications.index') }}\">\n        Notifications ({{ auth()->user()->unreadNotifications()->count() }})\n    </a>\n@endauth\n"
+    },
+    {
+     "file": "resources/views/notifications/index.blade.php",
+     "lang": "html",
+     "code": "@foreach ($notifications as $n)\n    <p @class(['unread' => $n->read_at === null])>\n        {{ $n->data['message'] }}\n        @if (! $n->read_at)\n            <form method=\"POST\" action=\"{{ route('notifications.read', $n->id) }}\">\n                @csrf <button type=\"submit\">Padh liya</button>\n            </form>\n        @endif\n    </p>\n@endforeach\n\n{{ $notifications->links() }}\n"
+    }
+   ],
+   "explain": [
+    "`$user->notifications` saare, `$user->unreadNotifications` sirf unread.",
+    "`markAsRead()` `read_at` bhar deta hai. `findOrFail($id)` user ke apne notifications mein se hi dhundta hai (doosre ka nahi).",
+    "Notification ka `id` UUID hota hai.",
+    "Bell ke liye count har page par query karta hai. Bade apps mein cache ya queue/real-time (Module 19) use hota hai."
+   ]
+  },
+  {
+   "heading": "User preferences",
+   "body": "Sab notifications sab channels par nahi bhejni chahiye. `via()` mein user ki preference dekho:",
+   "code": [
+    {
+     "file": "migration",
+     "lang": "php",
+     "code": "$table->boolean('notify_by_email')->default(true);"
+    },
+    {
+     "file": "OrderShipped::via()",
+     "lang": "php",
+     "code": "public function via(object $notifiable): array\n{\n    $channels = ['database'];\n\n    if ($notifiable->notify_by_email) {\n        $channels[] = 'mail';\n    }\n\n    return $channels;\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "Transactional notifications (order, password reset) ko aam taur par band karne ka option nahi dete. Marketing wali ko hamesha preference ke saath rakho.",
+    "Settings page par user checkbox se `notify_by_email` badal sakta hai."
+   ]
+  },
+  {
+   "heading": "Mini project: Order flow mein asli email aur notification",
+   "body": "Module 17 ke order flow mein `logger()` placeholders ki jagah ab asli kaam:",
+   "code": [
+    {
+     "file": "app/Listeners/SendOrderConfirmation.php",
+     "lang": "php",
+     "code": "use App\\Events\\OrderPlaced;\nuse App\\Mail\\OrderConfirmation;\nuse Illuminate\\Contracts\\Queue\\ShouldQueue;\nuse Illuminate\\Support\\Facades\\Mail;\n\nclass SendOrderConfirmation implements ShouldQueue\n{\n    public function handle(OrderPlaced $event): void\n    {\n        Mail::to($event->order->user)->send(new OrderConfirmation($event->order));\n    }\n}\n"
+    },
+    {
+     "file": "app/Jobs/NotifyUser.php",
+     "lang": "php",
+     "code": "use App\\Notifications\\OrderShipped;\n\npublic function handle(): void\n{\n    $this->order->user->notify(new OrderShipped($this->order));\n}\n"
+    },
+    {
+     "file": "tests/Feature/OrderMailFlowTest.php",
+     "lang": "php",
+     "code": "use App\\Events\\OrderPlaced;\nuse App\\Listeners\\SendOrderConfirmation;\nuse App\\Mail\\OrderConfirmation;\nuse App\\Notifications\\OrderShipped;\nuse Illuminate\\Support\\Facades\\Mail;\nuse Illuminate\\Support\\Facades\\Notification;\n\npublic function test_confirmation_mail_is_sent_when_order_is_placed(): void\n{\n    Mail::fake();\n\n    (new SendOrderConfirmation)->handle(new OrderPlaced($order));\n\n    Mail::assertSent(OrderConfirmation::class, fn ($mail) => $mail->hasTo($order->user->email));\n}\n\npublic function test_shipped_notification_goes_to_database_and_mail(): void\n{\n    Notification::fake();\n\n    $order->user->notify(new OrderShipped($order));\n\n    Notification::assertSentTo($order->user, OrderShipped::class, function ($notification, $channels) {\n        return in_array('database', $channels);\n    });\n}\n\npublic function test_user_can_mark_a_notification_as_read(): void\n{\n    $order->user->notify(new OrderShipped($order));\n    $notification = $order->user->notifications()->first();\n\n    $this->actingAs($order->user)\n        ->post(route('notifications.read', $notification->id))\n        ->assertRedirect();\n\n    $this->assertNotNull($notification->fresh()->read_at);\n}\n",
+     "editable": true
+    },
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan test --filter=OrderMailFlowTest"
+    }
+   ],
+   "explain": [
+    "Last test mein `Notification::fake()` nahi, kyunki database channel ko asli mein chalake `read_at` check karna hai (queue driver `sync` rakho ya notification queued na ho).",
+    "Flow: order place -> `OrderPlaced` event -> queued listener email -> job chain -> `NotifyUser` -> notification (email + database)."
+   ]
+  },
+  {
+   "heading": "Mail aur notifications ka checklist",
+   "body": "- Dev mein `log`/Mailpit, production mein transactional service (aur SPF/DKIM/DMARC).\n- Sab mail/notifications queue se.\n- Markdown mail, plain-text bhi, brand ke hisaab se publish kiya hua theme.\n- Tests mein `Mail::fake()` aur `Notification::fake()`.\n- User preferences aur marketing mail mein unsubscribe.\n- Notifications ka data chhota rakho (JSON column), badi cheez ka id/link do.\n- Sensitive data (password, tokens) kabhi email/notification mein plain text mein nahi."
+  }
+ ],
+ "versionDiff": {
+  "heading": "Database notifications: Laravel 11, 12 aur 13",
+  "intro": "`make:notifications-table`, `notifications()`, `unreadNotifications` aur `markAsRead()` teeno versions mein same hain.",
+  "items": {
+   "11": "`php artisan make:notifications-table` aur `database` channel.",
+   "12": "Same as 11.",
+   "13": "Same as 11. 13 docs mein bhi `make:notifications-table` aur UUID/ULID wali note."
+  }
+ },
+ "errors": [
+  {
+   "error": "SQLSTATE: Base table or view not found: 1146 Table 'notifications' doesn't exist",
+   "cause": "`make:notifications-table`/`migrate` chala nahi.",
+   "fix": "`php artisan make:notifications-table` aur `php artisan migrate`."
+  },
+  {
+   "error": "Database notification mein `data` khali",
+   "cause": "`toArray()`/`toDatabase()` return nahi kiya ya galat format.",
+   "fix": "Array return karo: `['message' => ...]`."
+  },
+  {
+   "error": "Doosre user ka notification mark ho gaya",
+   "cause": "`findOrFail` ko sabhi notifications par chalaya.",
+   "fix": "`$request->user()->notifications()->findOrFail($id)` (user ke apne mein se)."
+  }
+ ],
+ "debug": {
+  "body": "Notifications table dekho.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan db:table notifications\nphp artisan tinker\n>>> App\\Models\\User::first()->unreadNotifications->pluck('data')"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Poora mail/notification flow banao:",
+  "tasks": [
+   "`make:notifications-table` aur `database` channel lagao",
+   "Notifications list, mark as read aur bell count banao",
+   "`notify_by_email` preference se `via()` badlo",
+   "Order flow mein `Mail::to(...)->send` aur `notify` lagao aur 3 tests likho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Database notifications ke liye pehle kya banate hain?",
+   "options": [
+    "Route",
+    "`php artisan make:notifications-table` aur migrate",
+    "Mailable",
+    "Event"
+   ],
+   "answer": 1,
+   "why": "`notifications` table."
+  },
+  {
+   "q": "Sirf unread notifications kaise milte hain?",
+   "options": [
+    "$user->notifications",
+    "`$user->unreadNotifications`",
+    "$user->readNotifications",
+    "$user->unread()"
+   ],
+   "answer": 1,
+   "why": "`unreadNotifications`."
+  },
+  {
+   "q": "Notification ko padha hua kaise mark karte hain?",
+   "options": [
+    "delete()",
+    "`markAsRead()`",
+    "read()",
+    "seen()"
+   ],
+   "answer": 1,
+   "why": "`$notification->markAsRead()`."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Database notifications kaise kaam karti hain?",
+   "a": "`notifications` table mein JSON `data` ke saath row banti hai, `read_at` se padhe hue ki pehchaan hoti hai."
+  },
+  {
+   "q": "User preferences ko notification mein kaise lagate ho?",
+   "a": "`via()` mein `$notifiable` ki preference dekhkar channels return karte hain."
+  },
+  {
+   "q": "Unread count kaise dikhate ho?",
+   "a": "`$user->unreadNotifications()->count()` bell mein."
+  },
+  {
+   "q": "Notification flow ko end-to-end kaise test karte ho?",
+   "a": "`Mail::fake()`, `Notification::fake()`, assertions, aur ek test jisme asli database channel se `read_at` check ho."
+  },
+  {
+   "q": "Mail/notification mein kya kabhi nahi bhejna chahiye?",
+   "a": "Plain-text passwords, tokens, ya sensitive personal data."
+  }
+ ],
+ "summary": [
+  "`database` channel: `make:notifications-table`, `toArray()`.",
+  "`notifications`, `unreadNotifications`, `markAsRead()`.",
+  "Preferences `via()` mein.",
+  "Order flow mein Mail aur Notification jodo.",
+  "Checklist: queue, fake tests, preferences, sensitive data nahi."
+ ]
+}

@@ -66,5 +66,8 @@ Open http://localhost:8000. An internet connection is needed for the CDN librari
 - [x] Module 15: REST API Development (6 lessons, with practice set)
 - [x] Module 16: Laravel Sanctum and Passport (6 lessons, with practice set)
 - [x] Module 17: Events, Listeners and Queues (6 lessons, with practice set)
-- [ ] Batch 4 remaining: Modules 18 to 19, then Batches 5 to 6
+- [x] Module 18: Mail and Notifications (6 lessons, with practice set)
+- [x] Module 19: Broadcasting and WebSockets (6 lessons, with practice set)
+- [x] Batch 4 complete (Modules 15 to 19, 107 lessons in total so far)
+- [ ] Batch 5: Modules 20 to 23, then Batch 6 (Modules 24 to 26)
 - After adding lessons: add them to `data/modules.json`, then run `python tools/build_search_index.py`.

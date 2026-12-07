@@ -1,0 +1,210 @@
+{
+ "id": "m19-l02",
+ "title": "Reverb Setup: install:broadcasting aur Server chalana",
+ "minutes": 40,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "`install:broadcasting` chalana aur samajhna ki kya-kya banta hai",
+  "Reverb ki `.env` keys samajhna",
+  "`reverb:start`, queue worker aur Vite saath chalana",
+  "Browser mein connection verify karna",
+  "Production ke liye zaroori baatein jaanna"
+ ],
+ "prerequisites": [
+  "Broadcasting Concepts (m19-l01)",
+  "Queue Workers (m17-l03)"
+ ],
+ "sections": [
+  {
+   "heading": "Install karna",
+   "body": "Docs ke hisaab se ek command `config/broadcasting.php` aur `routes/channels.php` banati hai, aur Reverb install karne ke liye puchti hai. Reverb ke saath seedha:",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan install:broadcasting --reverb",
+     "variants": {
+      "11": "php artisan install:broadcasting\n# prompt aayega: Reverb install karna hai? -> Yes",
+      "12": "php artisan install:broadcasting --reverb",
+      "13": "php artisan install:broadcasting --reverb"
+     }
+    },
+    {
+     "file": "manual (agar chaho)",
+     "lang": "bash",
+     "code": "composer require laravel/reverb\nphp artisan reverb:install"
+    }
+   ],
+   "explain": [
+    "Command `config/broadcasting.php`, `routes/channels.php` aur `resources/js/echo.js` banati hai, `laravel-echo` aur `pusher-js` npm packages install karti hai (Reverb Pusher protocol use karta hai), aur `.env` mein `REVERB_*` keys jodti hai.",
+    "Laravel 11 mein `--reverb` flag ke bina prompt se chunte ho. 12 aur 13 docs mein flags (`--reverb`, `--pusher`, `--ably`) hain.",
+    "Echo ka `reverb` broadcaster ke liye `laravel-echo` v1.16.0 ya upar chahiye (docs ke hisaab se)."
+   ]
+  },
+  {
+   "heading": "Real-world example: .env ki keys",
+   "body": "Install ke baad `.env` mein kuch aisa hota hai (values alag hongi). Browser ke liye `VITE_` wale copies hote hain.",
+   "code": [
+    {
+     "file": ".env",
+     "lang": "ini",
+     "code": "BROADCAST_CONNECTION=reverb\n\nREVERB_APP_ID=123456\nREVERB_APP_KEY=local-key\nREVERB_APP_SECRET=local-secret\nREVERB_HOST=\"localhost\"\nREVERB_PORT=8080\nREVERB_SCHEME=http\n\nVITE_REVERB_APP_KEY=\"${REVERB_APP_KEY}\"\nVITE_REVERB_HOST=\"${REVERB_HOST}\"\nVITE_REVERB_PORT=\"${REVERB_PORT}\"\nVITE_REVERB_SCHEME=\"${REVERB_SCHEME}\""
+    }
+   ],
+   "explain": [
+    "`BROADCAST_CONNECTION=reverb` – events kaunse driver se jayenge.",
+    "`APP_KEY` jaisi hi `REVERB_APP_KEY`/`SECRET` public nahi karne (secret server par hi).",
+    "`VITE_*` keys browser ke JavaScript mein jaati hain, isliye usme sirf public cheezein (key, host) rakho, secret nahi.",
+    "Apni `.env` mein jo keys install ne banayi unhi ko use karo."
+   ]
+  },
+  {
+   "heading": "Teen cheezein ek saath chalao",
+   "body": "Real-time chalane ke liye teen process: web server, Reverb server aur queue worker (aur frontend assets).",
+   "code": [
+    {
+     "file": "terminal (alag-alag tabs)",
+     "lang": "bash",
+     "code": "php artisan serve              # 1. Laravel app\nphp artisan reverb:start       # 2. WebSocket server (default 8080)\nphp artisan queue:work         # 3. Queue worker (ShouldBroadcast ke liye)\nnpm run dev                    # 4. Vite (Echo wala JS)\n\n# Debug ke liye Reverb ka output:\nphp artisan reverb:start --debug\n"
+    }
+   ],
+   "explain": [
+    "`reverb:start` WebSocket server shuru karta hai.",
+    "`--debug` flag se Reverb har connection aur event ka log dikhata hai (seekhte waqt bahut kaam ka).",
+    "Naye projects ka `composer run dev` aksar server, queue aur Vite chalata hai, par Reverb apne aap start nahi hota. Usko alag chalana padta hai (apna `composer.json` ka `dev` script dekho)."
+   ],
+   "callout": {
+    "kind": "warn",
+    "text": "Broadcasting ke liye queue worker zaroori hai. Bina worker ke event queue mein padha rahega aur browser ko kuch nahi milega, sabse aam galti yahi hai."
+   }
+  },
+  {
+   "heading": "Connection kaise check karein?",
+   "body": "Browser DevTools kholo:\n\n- Network tab -> WS filter -> `ws://localhost:8080/app/...` ka connection dikhna chahiye (status 101).\n- Console mein `window.Echo` object hona chahiye.\n- Reverb terminal (`--debug`) mein 'Connection Established' jaisa log aana chahiye.",
+   "code": [
+    {
+     "file": "browser console",
+     "lang": "js",
+     "code": "window.Echo.connector.pusher.connection.state;   // 'connected' hona chahiye"
+    }
+   ]
+  },
+  {
+   "heading": "Production ke liye (jhalak)",
+   "body": "Production mein Reverb ko Supervisor se chalate hain (jaise queue worker), aur browser ko `wss://` (TLS) par jodte hain, aksar Nginx jaise reverse proxy ke peeche. Bahut zyada connections ke liye Reverb ko Redis ke saath scale karne ke options docs mein hain. Detail ke liye Reverb ki official documentation padho aur deployment (Module 26) mein dobara dekhenge."
+  }
+ ],
+ "versionDiff": {
+  "heading": "Reverb setup: Laravel 11, 12 aur 13",
+  "intro": "`install:broadcasting` aur Reverb ka setup teeno versions mein lagbhag same hai, flags aur Echo helpers mein farak hai.",
+  "items": {
+   "11": "`install:broadcasting` ke prompt se Reverb. Early 11.x docs mein Reverb ka package `@beta` tha, ab stable hai.",
+   "12": "`install:broadcasting --reverb` (aur `--pusher`, `--ably`). Echo ke React/Vue hooks (`useEcho`).",
+   "13": "Same as 12. 13 docs mein `useEcho` (React, Vue, Svelte kits) aur `configureEcho`."
+  }
+ },
+ "errors": [
+  {
+   "error": "Echo connect nahi ho raha (WebSocket connection failed)",
+   "cause": "Reverb server chal nahi raha, ya `.env` ke `VITE_REVERB_*` host/port galat, ya `npm run dev` ke baad `.env` badla par Vite restart nahi hua.",
+   "fix": "`php artisan reverb:start --debug` chalao, `VITE_*` keys check karo, aur `npm run dev` restart karo."
+  },
+  {
+   "error": "Event bheja par browser ko kuch nahi mila",
+   "cause": "Queue worker band hai.",
+   "fix": "`php artisan queue:work` chalao (ya event `ShouldBroadcastNow` karo)."
+  },
+  {
+   "error": "401/403 `/broadcasting/auth`",
+   "cause": "Private channel par user login nahi ya channel authorization fail.",
+   "fix": "Login karo aur `routes/channels.php` ka rule check karo."
+  }
+ ],
+ "debug": {
+  "body": "Teeno process ke logs ek saath dekho.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan reverb:start --debug\nphp artisan queue:work -vvv\ntail -f storage/logs/laravel.log"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Reverb chalao:",
+  "tasks": [
+   "`php artisan install:broadcasting --reverb` chalao (ya prompt mein Reverb chuno)",
+   "`.env` ki `REVERB_*` aur `VITE_REVERB_*` keys dekho",
+   "`reverb:start --debug`, `queue:work` aur `npm run dev` teeno chalao",
+   "Browser console mein `window.Echo` aur WS connection verify karo"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "`install:broadcasting` kya banata hai?",
+   "options": [
+    "Sirf route",
+    "`config/broadcasting.php` aur `routes/channels.php` (aur Reverb install karwata hai)",
+    "Sirf migration",
+    "Sirf view"
+   ],
+   "answer": 1,
+   "why": "Broadcasting config aur channels file."
+  },
+  {
+   "q": "WebSocket server chalane ki command?",
+   "options": [
+    "php artisan serve",
+    "`php artisan reverb:start`",
+    "php artisan queue:work",
+    "npm run build"
+   ],
+   "answer": 1,
+   "why": "`reverb:start`."
+  },
+  {
+   "q": "`VITE_REVERB_*` keys mein kya nahi rakhna chahiye?",
+   "options": [
+    "Host",
+    "Secret",
+    "Port",
+    "Key"
+   ],
+   "answer": 1,
+   "why": "Browser ko jaane wali keys mein secret nahi."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Reverb kaise setup karte ho?",
+   "a": "`php artisan install:broadcasting --reverb` (ya prompt), `.env` ki `REVERB_*` keys, `reverb:start`, queue worker aur Vite."
+  },
+  {
+   "q": "Real-time ke liye kaunse process chalne chahiye?",
+   "a": "Laravel app, Reverb server (`reverb:start`), queue worker, aur frontend assets (Vite)."
+  },
+  {
+   "q": "`reverb:start --debug` kyun?",
+   "a": "Har connection aur event ka log dekhne ke liye, debugging mein kaam aata hai."
+  },
+  {
+   "q": "Browser mein connection kaise verify karte ho?",
+   "a": "DevTools ke Network (WS) tab mein `ws://.../app/...` (101), aur `Echo.connector.pusher.connection.state`."
+  },
+  {
+   "q": "Production mein Reverb kaise chalate hain?",
+   "a": "Supervisor se, `wss://` (TLS) reverse proxy ke peeche, aur scaling ke liye Redis options."
+  }
+ ],
+ "summary": [
+  "`install:broadcasting --reverb` config, channels file, Echo aur `.env` keys deta hai.",
+  "`BROADCAST_CONNECTION=reverb` aur `REVERB_*`, `VITE_REVERB_*`.",
+  "Chalao: app, `reverb:start`, `queue:work`, Vite.",
+  "Verify: DevTools WS tab.",
+  "Production: Supervisor, wss, scaling."
+ ]
+}

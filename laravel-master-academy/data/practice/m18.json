@@ -1,0 +1,136 @@
+{
+ "mcq": [
+  {
+   "q": "Development mein email ko asli users tak jaane se kaise rokte hain?",
+   "options": [
+    "Kuch nahi",
+    "`log` mailer ya Mailpit",
+    "Production mailer",
+    "Cache"
+   ],
+   "answer": 1,
+   "why": "`MAIL_MAILER=log` ya mail catcher."
+  },
+  {
+   "q": "Mailable ka subject kahan set hota hai?",
+   "options": [
+    "content()",
+    "`envelope()`",
+    "attachments()",
+    "boot()"
+   ],
+   "answer": 1,
+   "why": "`Envelope(subject: ...)`."
+  },
+  {
+   "q": "Markdown mailable ke `content()` mein kaunsa parameter?",
+   "options": [
+    "view",
+    "`markdown`",
+    "html",
+    "text"
+   ],
+   "answer": 1,
+   "why": "`Content(markdown: ...)`."
+  },
+  {
+   "q": "Email ko background mein kaise bhejte hain?",
+   "options": [
+    "`Mail::to()->queue(...)`",
+    "send hi",
+    "dd()",
+    "cache()"
+   ],
+   "answer": 0,
+   "why": "`queue()` ya `ShouldQueue`."
+  },
+  {
+   "q": "Notification ke channels kahan tay hote hain?",
+   "options": [
+    "`via()`",
+    "`toMail()`",
+    "boot()",
+    "routes"
+   ],
+   "answer": 0,
+   "why": "`via()` channels ki array deta hai."
+  },
+  {
+   "q": "Database notifications ke liye pehle kya banate hain?",
+   "options": [
+    "Route",
+    "`make:notifications-table` aur migrate",
+    "Mailable",
+    "Event"
+   ],
+   "answer": 1,
+   "why": "`notifications` table."
+  }
+ ],
+ "assignments": [
+  {
+   "title": "Welcome email (markdown)",
+   "level": "Intermediate",
+   "brief": "Register hone par markdown welcome email bhejo.",
+   "tasks": [
+    "`make:mail WelcomeMail --markdown=mail.welcome` banao",
+    "`x-mail::message` aur `x-mail::button` lagao",
+    "Listener se `Mail::to($user)->queue(new WelcomeMail($user))`",
+    "`Mail::fake()` se `assertQueued` test"
+   ],
+   "explain": "Markdown template mein indentation mat do.",
+   "solution": [
+    {
+     "file": "app/Mail/WelcomeMail.php",
+     "lang": "php",
+     "code": "public function content(): Content\n{\n    return new Content(\n        markdown: 'mail.welcome',\n        with: ['url' => route('dashboard')],\n    );\n}\n"
+    }
+   ]
+  },
+  {
+   "title": "Order notifications",
+   "level": "Intermediate",
+   "brief": "Email aur in-app notification banao.",
+   "tasks": [
+    "`OrderShipped` notification (`mail` + `database` channels)",
+    "`make:notifications-table`, migrate",
+    "Notifications list aur `markAsRead` route",
+    "`Notification::fake()` ke saath `assertSentTo` test"
+   ],
+   "explain": "`toArray()` database channel ka data hota hai.",
+   "solution": [
+    {
+     "file": "OrderShipped.php",
+     "lang": "php",
+     "code": "public function via(object $notifiable): array\n{\n    return ['mail', 'database'];\n}\n\npublic function toArray(object $notifiable): array\n{\n    return ['order_id' => $this->order->id, 'message' => \"Order #{$this->order->id} ship ho gaya\"];\n}\n"
+    }
+   ]
+  }
+ ],
+ "interview": [
+  {
+   "q": "What is a Mailable?",
+   "a": "Ek email ko represent karne wali class jisme `envelope`, `content` aur `attachments` methods hote hain."
+  },
+  {
+   "q": "How do you send email in Laravel?",
+   "a": "`Mail::to($user)->send(new X)` ya `->queue(new X)`, mailer `.env` se."
+  },
+  {
+   "q": "What is the difference between a Mailable and a Notification?",
+   "a": "Mailable sirf email. Notification kai channels (mail, database, broadcast, SMS) par ek hi class se."
+  },
+  {
+   "q": "How do you test mail and notifications?",
+   "a": "`Mail::fake()` / `Notification::fake()` aur `assertSent`, `assertQueued`, `assertSentTo`."
+  },
+  {
+   "q": "How do database notifications work?",
+   "a": "`notifications` table (`make:notifications-table`), `toArray()` data, `unreadNotifications`, `markAsRead()`."
+  },
+  {
+   "q": "How do you send email without blocking the request?",
+   "a": "Queue se: `Mail::queue` ya `ShouldQueue`, aur worker chalao."
+  }
+ ]
+}

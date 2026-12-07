@@ -1,0 +1,190 @@
+{
+ "id": "m19-l04",
+ "title": "Channels aur Authorization: Private aur Presence",
+ "minutes": 45,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "`routes/channels.php` mein channel authorization likhna",
+  "Private channel ka naming aur model binding samajhna",
+  "Presence channel ka callback (user info) likhna",
+  "`/broadcasting/auth` endpoint ka role jaanna",
+  "Public channel kab theek hai jaanna"
+ ],
+ "prerequisites": [
+  "Events ko Broadcast karna (m19-l03)",
+  "Authorization aur Policies (Module 12)"
+ ],
+ "sections": [
+  {
+   "heading": "Private channel: kaun sun sakta hai?",
+   "body": "Private channel `private-orders.5` jaisa hota hai. Jab browser use subscribe karta hai, Echo pehle Laravel ke `/broadcasting/auth` endpoint se permission maangta hai. Laravel `routes/channels.php` mein tumhara rule chalata hai: `true` ho to allowed, warna 403.",
+   "code": [
+    {
+     "file": "routes/channels.php",
+     "lang": "php",
+     "code": "<?php\n\nuse App\\Models\\Order;\nuse App\\Models\\User;\nuse Illuminate\\Support\\Facades\\Broadcast;\n\n// User ka apna notifications channel\nBroadcast::channel('App.Models.User.{id}', function (User $user, int $id) {\n    return $user->id === $id;\n});\n\n// Order ka channel: owner ya admin\nBroadcast::channel('orders.{order}', function (User $user, Order $order) {\n    return $user->id === $order->user_id || $user->isAdmin();\n});\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "Channel naam mein `{order}` wildcard hai. Callback ko pehle argument mein logged-in user milta hai, phir wildcard ki value.",
+    "`Order $order` type-hint se route model binding jaisa model apne aap mil jaata hai.",
+    "Channel ka naam `routes/channels.php` aur event ke `PrivateChannel` dono mein bilkul same hona chahiye (`orders.5`).",
+    "Browser ko `private-` prefix wala poora naam milta hai, Laravel use khud sambhalta hai."
+   ]
+  },
+  {
+   "heading": "Real-world example: Presence channel (kaun online hai)",
+   "body": "Support chat room mein dikhana ki kaun-kaun abhi online hai. Presence channel ka callback `true` nahi, **user ki info ka array** return karta hai (ya `false`/null deny ke liye).",
+   "code": [
+    {
+     "file": "routes/channels.php",
+     "lang": "php",
+     "code": "Broadcast::channel('support.{room}', function (User $user, string $room) {\n    if ($user->canJoinRoom($room)) {\n        return ['id' => $user->id, 'name' => $user->name];\n    }\n});\n",
+     "editable": true
+    },
+    {
+     "file": "event mein PresenceChannel",
+     "lang": "php",
+     "code": "use Illuminate\\Broadcasting\\PresenceChannel;\n\npublic function broadcastOn(): array\n{\n    return [new PresenceChannel(\"support.{$this->roomId}\")];\n}\n"
+    }
+   ],
+   "explain": [
+    "Returned array sab members ko dikhai deta hai (`here`, `joining`, `leaving` callbacks mein), isliye usme sirf public info (id, naam) rakho, email nahi.",
+    "Callback null/false de to subscription deny."
+   ]
+  },
+  {
+   "heading": "Public channel kab theek hai?",
+   "body": "Public channel (`new Channel('scores')`) mein authorization nahi hota, koi bhi sun sakta hai. Sirf aise data ke liye jo sabko dikhaya ja sakta hai (jaise live cricket score, public announcements).",
+   "code": [
+    {
+     "file": "event",
+     "lang": "php",
+     "code": "use Illuminate\\Broadcasting\\Channel;\n\npublic function broadcastOn(): array\n{\n    return [new Channel('scores')];\n}\n"
+    }
+   ]
+  },
+  {
+   "heading": "Authorization ka safar",
+   "body": "Private subscribe par kya hota hai:\n\n- Echo `/broadcasting/auth` par POST karta hai (channel naam aur socket id ke saath).\n- Laravel user ko pehchanta hai (session cookie, ya API/SPA mein Sanctum).\n- `routes/channels.php` ka matching callback chalta hai.\n- Allowed ho to Laravel signed response deta hai, aur Reverb subscription accept karta hai.\n\nDocs ke hisaab se `install:broadcasting` `routes/channels.php` ko `bootstrap/app.php` mein register kar deta hai (aur auth endpoint bhi).",
+   "callout": {
+    "kind": "tip",
+    "text": "Agar subscription par 403 aa raha hai, to sabse pehle `routes/channels.php` ka rule aur channel ka naam (typo) check karo. Aur ye bhi dekho ki user login hai ya nahi."
+   }
+  }
+ ],
+ "versionDiff": {
+  "heading": "Channel authorization: Laravel 11, 12 aur 13",
+  "intro": "`Broadcast::channel`, private/presence channels aur `/broadcasting/auth` teeno versions mein same hain.",
+  "items": {
+   "11": "`routes/channels.php` `install:broadcasting` se banta hai aur `bootstrap/app.php` mein register hota hai.",
+   "12": "Same as 11.",
+   "13": "Same as 11. Notifications ka default private channel naam `App.Models.User.{id}`."
+  }
+ },
+ "errors": [
+  {
+   "error": "403 on /broadcasting/auth",
+   "cause": "Channel ka rule `false` de raha hai ya user login nahi.",
+   "fix": "`routes/channels.php` ka callback aur login check karo."
+  },
+  {
+   "error": "Channel naam mismatch (Echo kuch sun hi nahi raha)",
+   "cause": "Event ke `PrivateChannel('orders.5')` aur `routes/channels.php`/Echo ke naam alag.",
+   "fix": "Teeno jagah same naam rakho."
+  },
+  {
+   "error": "Presence channel se email leak ho raha hai",
+   "cause": "Callback ke array mein zyada info.",
+   "fix": "Sirf `id` aur `name` jaisi public fields."
+  }
+ ],
+ "debug": {
+  "body": "Auth endpoint ki response browser ke Network tab mein dekho.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan route:list --path=broadcasting\nphp artisan reverb:start --debug"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Channels authorize karo:",
+  "tasks": [
+   "`orders.{order}` channel ka rule likho (owner ya admin)",
+   "`PrivateChannel(\"orders.{$order->id}\")` event mein lagao",
+   "Ek presence channel (`support.{room}`) ka callback likho",
+   "Doosre user se subscribe karke 403 dekho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Private channel ka authorization kahan likhte hain?",
+   "options": [
+    "`routes/channels.php`",
+    "routes/web.php",
+    "`.env`",
+    "config/app.php"
+   ],
+   "answer": 0,
+   "why": "`Broadcast::channel(...)`."
+  },
+  {
+   "q": "Presence channel ka callback kya return karta hai?",
+   "options": [
+    "true/false hi",
+    "User ki info ka array (ya deny ke liye null/false)",
+    "Model",
+    "String"
+   ],
+   "answer": 1,
+   "why": "Allowed ho to user info ka array."
+  },
+  {
+   "q": "Personal data ke liye kaunsa channel?",
+   "options": [
+    "Public",
+    "Private",
+    "Koi bhi",
+    "Cache"
+   ],
+   "answer": 1,
+   "why": "Private ya presence."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Private channel ka authorization kaise hota hai?",
+   "a": "Echo `/broadcasting/auth` ko call karta hai, aur Laravel `routes/channels.php` ka callback chalata hai; true ho to allowed."
+  },
+  {
+   "q": "Private aur presence channel mein farak?",
+   "a": "Dono mein authorization hota hai. Presence channel user info return karta hai aur online members (`here`, `joining`, `leaving`) dikhata hai."
+  },
+  {
+   "q": "Public channel kab use karte ho?",
+   "a": "Sirf aise data ke liye jo sabko dikhaya ja sakta hai, jaise live scores."
+  },
+  {
+   "q": "Channel authorization ke bug ka typical wajah?",
+   "a": "Channel naam mismatch ya callback `false`, ya user login nahi."
+  },
+  {
+   "q": "Channel callback mein model binding hota hai?",
+   "a": "Haan, `Order $order` type-hint se model apne aap mil jaata hai (wildcard se)."
+  }
+ ],
+ "summary": [
+  "`Broadcast::channel('naam.{x}', fn (User $user, $x) => ...)` `routes/channels.php` mein.",
+  "Private: true/false, Presence: user info array.",
+  "Public: koi authorization nahi, sirf public data.",
+  "Channel naam sab jagah same.",
+  "`/broadcasting/auth` Laravel khud register karta hai."
+ ]
+}

@@ -1,0 +1,199 @@
+{
+ "id": "m19-l03",
+ "title": "Events ko Broadcast karna: ShouldBroadcast",
+ "minutes": 45,
+ "versions": [
+  "11",
+  "12",
+  "13"
+ ],
+ "objectives": [
+  "Event ko `ShouldBroadcast` banana",
+  "`broadcastOn()`, `broadcastAs()`, `broadcastWith()` likhna",
+  "`ShouldBroadcast` aur `ShouldBroadcastNow` ka farak jaanna",
+  "`toOthers()` aur `broadcastWhen()` samajhna",
+  "Payload chhota aur surakshit rakhna"
+ ],
+ "prerequisites": [
+  "Reverb Setup (m19-l02)",
+  "Events (m17-l01)"
+ ],
+ "sections": [
+  {
+   "heading": "Event ko broadcast kaise banate hain?",
+   "body": "Module 17 ke events hi broadcast ho sakte hain. Bas event class `ShouldBroadcast` interface implement kare aur `broadcastOn()` batae ki kis channel par bhejna hai.",
+   "code": [
+    {
+     "file": "terminal",
+     "lang": "bash",
+     "code": "php artisan make:event OrderStatusUpdated"
+    },
+    {
+     "file": "app/Events/OrderStatusUpdated.php",
+     "lang": "php",
+     "code": "<?php\n\nnamespace App\\Events;\n\nuse App\\Models\\Order;\nuse Illuminate\\Broadcasting\\InteractsWithSockets;\nuse Illuminate\\Broadcasting\\PrivateChannel;\nuse Illuminate\\Contracts\\Broadcasting\\ShouldBroadcast;\nuse Illuminate\\Foundation\\Events\\Dispatchable;\nuse Illuminate\\Queue\\SerializesModels;\n\nclass OrderStatusUpdated implements ShouldBroadcast\n{\n    use Dispatchable, InteractsWithSockets, SerializesModels;\n\n    public function __construct(public Order $order) {}\n\n    public function broadcastOn(): array\n    {\n        return [new PrivateChannel(\"orders.{$this->order->id}\")];\n    }\n\n    public function broadcastAs(): string\n    {\n        return 'order.status';\n    }\n\n    public function broadcastWith(): array\n    {\n        return [\n            'id'     => $this->order->id,\n            'status' => $this->order->status,\n        ];\n    }\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`broadcastOn()` channels ki array deta hai: `Channel`, `PrivateChannel` ya `PresenceChannel` (docs ke hisaab se).",
+    "`broadcastAs()` – event ka custom naam. Na do to poora class naam (`App\\Events\\OrderStatusUpdated`) jaata hai.",
+    "`broadcastWith()` – browser ko jaane wala data. Na do to event ki saari public properties jaati hain.",
+    "`InteractsWithSockets` – `toOthers()` ke liye (neeche)."
+   ]
+  },
+  {
+   "heading": "Real-world example: Status badalne par dispatch",
+   "body": "Service/controller mein status badalte hi event dispatch karo:",
+   "code": [
+    {
+     "file": "OrderController / OrderService",
+     "lang": "php",
+     "code": "use App\\Events\\OrderStatusUpdated;\n\npublic function updateStatus(Request $request, Order $order)\n{\n    Gate::authorize('update', $order);\n\n    $order->update(['status' => $request->validate(['status' => ['required', 'in:pending,shipped,delivered']])['status']]);\n\n    OrderStatusUpdated::dispatch($order);\n    // ya: broadcast(new OrderStatusUpdated($order))->toOthers();\n\n    return back();\n}\n",
+     "editable": true
+    }
+   ],
+   "explain": [
+    "`OrderStatusUpdated::dispatch($order)` – event broadcast bhi hoga, aur Laravel ke listeners bhi chalenge.",
+    "`broadcast(new X)->toOthers()` – jis user ne action kiya uske browser ko chhod ke baaki sab ko bhejo (use pehle se UI mein update dikh gaya hota hai)."
+   ]
+  },
+  {
+   "heading": "ShouldBroadcast vs ShouldBroadcastNow",
+   "body": "`ShouldBroadcast` event ko **queue** par daalta hai (worker bhejta hai): request tez rehti hai. `ShouldBroadcastNow` queue ke bina request ke andar turant bhejta hai: simple hai par request dheemi ho sakti hai.",
+   "code": [
+    {
+     "file": "app/Events/NewMessage.php",
+     "lang": "php",
+     "code": "use Illuminate\\Contracts\\Broadcasting\\ShouldBroadcastNow;\n\nclass NewMessage implements ShouldBroadcastNow\n{\n    // ...\n}\n"
+    },
+    {
+     "file": "condition ke saath",
+     "lang": "php",
+     "code": "public function broadcastWhen(): bool\n{\n    return $this->order->status !== 'pending';   // pending par broadcast nahi\n}\n"
+    }
+   ],
+   "explain": [
+    "Zyada tar events ke liye `ShouldBroadcast` (queue) behtar, aur bahut hi chhote/turant wale kaam ke liye `ShouldBroadcastNow`.",
+    "`broadcastWhen()` false de to event broadcast nahi hota."
+   ]
+  },
+  {
+   "heading": "Payload ke rules",
+   "body": "Payload ko chhota aur safe rakho:\n\n- Sirf wahi data bhejo jo browser ko chahiye (id, status). Poora model (jisme email, cost_price ho sakta hai) mat bhejo.\n- Private data public channel par nahi.\n- Badi cheez ki jagah id bhejo, browser baaki data apne API se le sakta hai.\n- Event ka naam saaf aur stable rakho (`order.status`), kyunki frontend uspar nirbhar hai.",
+   "callout": {
+    "kind": "warn",
+    "text": "Agar `broadcastWith()` nahi likha, to event ki saari public properties (poora `Order` model samet) broadcast ho jaati hain. Hamesha `broadcastWith()` se payload tay karo."
+   }
+  }
+ ],
+ "versionDiff": {
+  "heading": "Broadcast events: Laravel 11, 12 aur 13",
+  "intro": "`ShouldBroadcast`, `broadcastOn`, `broadcastAs`, `broadcastWith` teeno versions mein same hain.",
+  "items": {
+   "11": "`broadcastOn()` channels ki array return karta hai (`Channel`, `PrivateChannel`, `PresenceChannel`).",
+   "12": "Same as 11.",
+   "13": "Same as 11. Docs mein `ShouldBroadcast` queued aur `ShouldBroadcastNow` turant."
+  }
+ },
+ "errors": [
+  {
+   "error": "Event queue mein pada hai par broadcast nahi hua",
+   "cause": "Queue worker band hai.",
+   "fix": "`php artisan queue:work` chalao ya `ShouldBroadcastNow` use karo."
+  },
+  {
+   "error": "Browser ko poora model (email waghera) mil gaya",
+   "cause": "`broadcastWith()` nahi likha, saari public properties chali gayi.",
+   "fix": "`broadcastWith()` mein sirf zaroori fields do."
+  },
+  {
+   "error": "Echo mein event suna hi nahi ja raha (naam mismatch)",
+   "cause": "`broadcastAs('order.status')` hai par frontend `.listen('order.status')` (bina dot ke) sun raha hai.",
+   "fix": "Custom naam ke liye `.listen('.order.status', ...)` (shuru mein dot)."
+  }
+ ],
+ "debug": {
+  "body": "Event broadcast hua ya nahi, Reverb `--debug` aur queue worker se dekho.",
+  "code": [
+   {
+    "file": "terminal",
+    "lang": "bash",
+    "code": "php artisan reverb:start --debug\nphp artisan queue:work -vvv\nphp artisan tinker\n>>> App\\Events\\OrderStatusUpdated::dispatch(App\\Models\\Order::first())"
+   }
+  ]
+ },
+ "exercise": {
+  "intro": "Event broadcast karo:",
+  "tasks": [
+   "`OrderStatusUpdated` banao (`ShouldBroadcast`, `PrivateChannel`)",
+   "`broadcastAs()` aur `broadcastWith()` likho",
+   "Status badalne wale method mein `dispatch` lagao",
+   "Tinker se dispatch karo aur Reverb `--debug` mein event dekho"
+  ]
+ },
+ "quiz": [
+  {
+   "q": "Event ko broadcast banane ke liye kya implement karte hain?",
+   "options": [
+    "Mailable",
+    "`ShouldBroadcast`",
+    "Notifiable",
+    "Queueable"
+   ],
+   "answer": 1,
+   "why": "`Illuminate\\Contracts\\Broadcasting\\ShouldBroadcast`."
+  },
+  {
+   "q": "Browser ko jaane wala data kahan tay hota hai?",
+   "options": [
+    "`broadcastOn()`",
+    "`broadcastWith()`",
+    "`broadcastAs()`",
+    "`handle()`"
+   ],
+   "answer": 1,
+   "why": "`broadcastWith()` payload deta hai."
+  },
+  {
+   "q": "`ShouldBroadcastNow` kya karta hai?",
+   "options": [
+    "Queue mein daalta hai",
+    "Queue ke bina turant bhejta hai",
+    "Event delete karta hai",
+    "Test karta hai"
+   ],
+   "answer": 1,
+   "why": "Request ke andar turant."
+  }
+ ],
+ "interview": [
+  {
+   "q": "Event ko broadcast kaise karte ho?",
+   "a": "Event class `ShouldBroadcast` implement kare aur `broadcastOn()` channels return kare, phir `dispatch()`."
+  },
+  {
+   "q": "`ShouldBroadcast` aur `ShouldBroadcastNow` mein farak?",
+   "a": "Pehla queue par jaata hai (worker chahiye), doosra turant bhejta hai."
+  },
+  {
+   "q": "`broadcastWith()` kyun zaroori hai?",
+   "a": "Taaki sirf zaroori aur safe data jaaye, poora model nahi."
+  },
+  {
+   "q": "`toOthers()` kya karta hai?",
+   "a": "Action karne wale user ko chhodke baaki subscribers ko event bhejta hai."
+  },
+  {
+   "q": "`broadcastAs()` ka fayda?",
+   "a": "Event ka stable custom naam, frontend `.listen('.naam')` se sunta hai."
+  }
+ ],
+ "summary": [
+  "`ShouldBroadcast` + `broadcastOn()` (Channel/PrivateChannel/PresenceChannel).",
+  "`broadcastAs()` custom naam, `broadcastWith()` payload.",
+  "`ShouldBroadcast` queued, `ShouldBroadcastNow` turant.",
+  "`toOthers()`, `broadcastWhen()`.",
+  "Payload chhota aur safe."
+ ]
+}
